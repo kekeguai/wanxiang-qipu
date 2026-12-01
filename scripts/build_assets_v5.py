@@ -13,7 +13,8 @@
 """
 import hashlib, json, os, re, subprocess, tempfile
 from pathlib import Path
-from PIL import Image, ImageFilter
+
+# Pillow 到用时才 import：scripts/tests/ 的单元测试要在只有系统 python3、没装 Pillow 的 CI 上 import 本模块
 
 ROOT = Path(__file__).resolve().parent.parent
 OFF = ROOT / 'research/v4/official'
@@ -25,6 +26,7 @@ def lid(name):
 
 
 def lords():
+    from PIL import Image
     out = DIST / 'assets/lord'
     out.mkdir(parents=True, exist_ok=True)
     man = {}
@@ -51,6 +53,7 @@ def lords():
 
 def trace(png, blur=7):
     """白色单色图标 → 放大、模糊、阈值 → potrace → SVG path。"""
+    from PIL import Image, ImageFilter
     im = Image.open(png).convert('RGBA')
     lum, a = im.convert('L'), im.getchannel('A')
     base = Image.new('L', im.size)
@@ -99,13 +102,18 @@ def cards():
     done = {}
 
     def conv(p):
-        if not p or not p.startswith('assets/cards/'):
+        # build_data.py 不再写空路径，这里见到空值说明 cards.json 已经坏了：报错，不原样写回
+        if not p:
+            raise ValueError('cards.json 里有空的 img/art 路径')
+        # 其余路径（多半是 build_data.py 沿用的旧值，已是 assets/c/*.webp）原样保留，不再转换
+        if not p.startswith('assets/cards/'):
             return p
         if p in done:
             return done[p]
         f = src / Path(p).name
         o = out / (f.stem + '.webp')
         if not o.exists():
+            from PIL import Image
             im = Image.open(f)
             im = im.convert('RGBA') if im.mode in ('RGBA', 'LA', 'P') else im.convert('RGB')
             im.save(o, 'WEBP', quality=82, method=6)
