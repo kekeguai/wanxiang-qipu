@@ -25,6 +25,17 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      # 没配 PAT 就在装依赖、抓取之前退出：GITHUB_TOKEN 开的 PR 不会触发 verify.yml，坏数据会绕过 PR 校验。
+      # env 里只放「有没有配」的布尔值，不放 secret 本身。
+      - name: 检查 AUTO_UPDATE_TOKEN
+        env:
+          HAS_PAT: ${{ secrets.AUTO_UPDATE_TOKEN != '' }}
+        run: |
+          if [ "$HAS_PAT" != 'true' ]; then
+            echo "::error::没有配置 secrets.AUTO_UPDATE_TOKEN。GITHUB_TOKEN 开的 PR 不会触发 verify.yml，自动 PR 会绕过校验，所以在抓取前退出。请在仓库 Settings → Secrets and variables → Actions 添加 AUTO_UPDATE_TOKEN（PAT）后再手动触发。"
+            exit 1
+          fi
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -62,15 +73,32 @@ jobs:
       - name: 重算发布清单
         run: python scripts/make_release.py
 
+      # 门禁：PR 提交的是 site/dist，上面的 validate 只查 data/（#42 的空图片路径就是这样漏过去的）。
+      # 三道里任何一道失败，job 就失败，后面的步骤都不跑，不开 PR。
+      - name: 门禁：站点数据完整性
+        run: node scripts/verify-site.mjs
+
+      - name: 门禁：发布清单与文件一致
+        run: python scripts/verify_release.py
+
+      - name: 门禁：README 表格与数据一致
+        run: node scripts/sync_readme.mjs --check
+
       # snapshot / release 时间戳本来就会天天变，语义比对后没有真实数据变更就不提 PR。
+      # 按退出码分流：0 = 没有变更，2 = 有真实变更；其他（含脚本出错的 1）直接失败，不能当成有变更。
       - name: 检查是否有真实数据变更
         id: diff
         run: |
-          if node scripts/check_real_diff.mjs; then
-            echo "changed=0" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=1" >> "$GITHUB_OUTPUT"
-          fi
+          code=0
+          node scripts/check_real_diff.mjs || code=$?
+          case "$code" in
+            0) echo "changed=0" >> "$GITHUB_OUTPUT" ;;
+            2) echo "changed=1" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::check_real_diff.mjs 出错（退出码 $code），判断不了有没有真实数据变更，不开 PR。"
+              exit "$code"
+              ;;
+          esac
 
       - name: 日期
         if: steps.diff.outputs.changed == '1'
@@ -78,13 +106,13 @@ jobs:
         run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
       # 不直接 push main：开 data/auto-update 分支的 PR，留人工审核。
-      # token 用 AUTO_UPDATE_TOKEN（PAT）优先：GITHUB_TOKEN 创建的 PR 不会触发其他 workflow，
-      # 用 PAT 才能让 verify.yml 在这个 PR 上跑。
+      # token 只用 AUTO_UPDATE_TOKEN（PAT），不回退到 GITHUB_TOKEN：GITHUB_TOKEN 创建的 PR 不会触发其他 workflow，
+      # 用 PAT 才能让 verify.yml 在这个 PR 上跑。没配 PAT 时，开头的「检查 AUTO_UPDATE_TOKEN」已经让 job 失败。
       - name: 有变动就开 PR
         if: steps.diff.outputs.changed == '1'
         uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6
         with:
-          token: ${{ secrets.AUTO_UPDATE_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.AUTO_UPDATE_TOKEN }}
           branch: data/auto-update
           base: main
           delete-branch: false
