@@ -5,6 +5,7 @@ import json, subprocess, sys, urllib.request, io
 from pathlib import Path
 import cv2, numpy as np
 from PIL import Image
+from antibot import AntiBotError, read_url
 ROOT = Path(__file__).resolve().parents[1]
 D = ROOT / 'site/dist'; CACHE = ROOT / 'research/skins'; OUT = D / 'assets/poster'
 CACHE.mkdir(parents=True, exist_ok=True); OUT.mkdir(parents=True, exist_ok=True)
@@ -13,7 +14,10 @@ cards = json.load(open(D / 'data/cards.json'))
 kamian = {h['name']: D / h['art'] for h in cards['heroes']}
 hl = CACHE / 'herolist.json'
 if not hl.exists():
-    hl.write_bytes(urllib.request.urlopen('https://pvp.qq.com/web201605/js/herolist.json', timeout=30).read())
+    try:
+        hl.write_bytes(read_url('https://pvp.qq.com/web201605/js/herolist.json', timeout=30))
+    except AntiBotError as e:
+        raise SystemExit(str(e))
 heroes = {h['cname']: h for h in json.loads(hl.read_text(encoding='utf-8'))}
 from importlib import util
 spec = util.spec_from_file_location('r', D / 'data/routes.js')
@@ -47,8 +51,13 @@ for name in targets:
     for i in range(1, len(skins) + 1):
         p = CACHE / f'{e}-{i}.jpg'
         if not p.exists():
-            try: p.write_bytes(urllib.request.urlopen(f'https://game.gtimg.cn/images/yxzj/img201606/skin/hero-info/{e}/{e}-bigskin-{i}.jpg', timeout=30).read())
-            except Exception as ex: print('skip', name, i, ex); continue
+            try:
+                p.write_bytes(read_url(f'https://game.gtimg.cn/images/yxzj/img201606/skin/hero-info/{e}/{e}-bigskin-{i}.jpg', timeout=30))
+            except AntiBotError as ex:
+                raise SystemExit(str(ex))
+            except Exception as ex:
+                print('skip', name, i, ex)
+                continue
         s = score(k1, d1, Image.open(p)); print(f'  {name} {i} {skins[i-1]} inliers={s}')
         if s > best[0]: best = (s, i)
     s, i = best if best[0] >= 30 else (best[0], 1)   # 卡面原画不在官网皮肤里时用默认皮肤
