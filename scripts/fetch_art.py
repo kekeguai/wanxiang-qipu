@@ -1,9 +1,11 @@
 """下载官方「游戏内卡面渲染」（CardCapture）与棋手立绘，缩放后存为 WebP：site/dist/assets/art/。
 卡面：英雄/效果/装备/天赋各一张（320px 宽）；棋手：海报、半身像、背景（最长边 900px）。
 写出 site/dist/data/art.json：名字 → 图片路径。"""
-import concurrent.futures, hashlib, io, json, urllib.request
+import hashlib, io, json, sys
 from pathlib import Path
 from PIL import Image
+from antibot import AntiBotError, read_url
+from art_batch import fetch_bounded
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / 'research' / 'raw-20260925'
@@ -20,13 +22,15 @@ def fetch(job):
     if p.exists() and p.stat().st_size > 500:
         return name, None
     try:
-        req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://wxq.qq.com/'})
-        img = Image.open(io.BytesIO(urllib.request.urlopen(req, timeout=40).read()))
+        body = read_url(url, timeout=40, headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://wxq.qq.com/'})
+        img = Image.open(io.BytesIO(body))
         img = img.convert('RGBA')
         img.thumbnail((maxw, maxh), Image.LANCZOS)
         img.save(p, 'WEBP', quality=80, method=5)
         return name, None
-    except Exception as e:  # 失败的留空，页面会退回小头像
+    except AntiBotError:
+        raise
+    except Exception as e:  # 非风控的单张图片失败仍沿用小头像回退
         return name, str(e)
 
 jobs, art = [], {'card': {}, 'lord': {}}
@@ -50,12 +54,15 @@ for l in load(16, 'lords'):
     art['lord'][l['name']] = entry
 
 failed = []
-with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
-    for i, (name, err) in enumerate(pool.map(fetch, jobs)):
-        if err:
-            failed.append((name, err))
-        if (i + 1) % 100 == 0:
-            print(f'{i + 1}/{len(jobs)}', flush=True)
+try:
+    results = fetch_bounded(jobs, fetch, max_workers=10)
+except AntiBotError as e:
+    raise SystemExit(str(e))
+for i, (name, err) in enumerate(results, start=1):
+    if err:
+        failed.append((name, err))
+    if i % 100 == 0:
+        print(f'{i}/{len(jobs)}', flush=True)
 bad = {f for f, _ in failed}
 for k in ('card',):
     art[k] = {n: p for n, p in art[k].items() if p.split('/')[-1] not in bad}

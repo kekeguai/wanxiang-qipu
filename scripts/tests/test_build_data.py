@@ -10,6 +10,7 @@ from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
+from antibot import read_url
 ENDPOINTS = {1: 'heroCards', 2: 'effectCards', 4: 'equipCards', 8: 'talentCards', 16: 'lords'}
 T_URL, A_URL = 'https://game.gtimg.cn/c/1-thumb.png', 'https://game.gtimg.cn/c/1-image.png'
 OLD = ('assets/c/old-thumb.webp', 'assets/c/old-image.webp')
@@ -43,7 +44,7 @@ def endpoints(heroes=None):
 
 class Env(unittest.TestCase):
     def setUp(self):
-        patcher = mock.patch('urllib.request.urlopen')
+        patcher = mock.patch('antibot.urllib.request.urlopen')
         self.urlopen = patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -188,7 +189,7 @@ class BuildData(Env):
                 with mock.patch('urllib.request.urlopen', side_effect=refusal) as open_url:
                     spec.loader.exec_module(module)
                     module.ROOT = self.root
-                    with self.assertRaises(urllib.error.HTTPError):
+                    with self.assertRaises(SystemExit):
                         module.fetch_raw()
                 self.assertEqual(open_url.call_count, 1)
                 # The failed download removes its temporary directory; never creates the selected final snapshot.
@@ -288,6 +289,22 @@ class BuildData(Env):
                 before = self.old()
                 self.assertFails(before)
                 self.assertEqual(self.urlopen.call_count, 1)
+
+    def test_fetch_raw_refusal_stops_remaining_endpoints(self):
+        for code in (403, 429):
+            with self.subTest(code=code):
+                self.fresh([])
+                self.urlopen.side_effect = urllib.error.HTTPError('https://game.gtimg.cn/', code, 'blocked', None, None)
+                build_script = self.root / 'scripts/build_data.py'
+                spec = importlib.util.spec_from_file_location('isolated_build_data', build_script)
+                module = importlib.util.module_from_spec(spec)
+                with mock.patch('antibot.urllib.request.urlopen', self.urlopen):
+                    spec.loader.exec_module(module)
+                    module.RAW = self.root / 'research/raw-20261202'
+                    with self.assertRaises(SystemExit):
+                        module.fetch_raw()
+                self.assertEqual(self.urlopen.call_count, 1)
+                self.assertEqual(list((self.root / 'research/raw-20261202').glob('*.js')), [])
 
 
 class BuildAssets(Env):
