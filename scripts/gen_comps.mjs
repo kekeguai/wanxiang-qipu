@@ -6,6 +6,8 @@
 // 快照本身含作者昵称等个人信息，只在本地保存（snapshots/raw/ 已进 .gitignore）。
 import fs from 'node:fs';
 import path from 'node:path';
+import { atomicWriteFile } from './lib/atomic-write.mjs';
+import { readPreviousComps } from './lib/comps-history.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const VERSION = 'v261105';
@@ -181,22 +183,18 @@ const carriedStats = new Map();
 // merge_variants.mjs 合并进来的变阵同样按 rosterKey 继承：
 // 只继承已经抓过的记录（null = 没抓过，不继承）；空数组 = 抓过、站点确实没有变阵。
 const carriedVariants = new Map();
-let prevDoc = null;
-{
-  const prevPath = outFile;
-  if (fs.existsSync(prevPath)) {
-    try {
-      prevDoc = JSON.parse(fs.readFileSync(prevPath, 'utf8'));
-      for (const r of prevDoc.records || []) {
-        const k = rosterKeyOf(r.heroList || []);
-        const st = r?.stats;
-        if (st && st.source === DWXQ_SOURCE && DWXQ_STAT_KEYS.every((x) => x in st)) carriedStats.set(k, st);
-        if (Array.isArray(r?.variants)) carriedVariants.set(k, r.variants);
-      }
-    } catch (e) {
-      prevDoc = null;
-      console.log('note: 读不到现有 comps.json，本次不从旧文件继承 stats / variants：', e.message);
-    }
+let prevDoc;
+try {
+  prevDoc = readPreviousComps(outFile);
+} catch (e) {
+  throw new Error(`拒绝覆盖 ${outFile}: ${e.message}`, { cause: e });
+}
+if (prevDoc) {
+  for (const r of prevDoc.records) {
+    const k = rosterKeyOf(r.heroList);
+    const st = r.stats;
+    if (st && st.source === DWXQ_SOURCE && DWXQ_STAT_KEYS.every((x) => x in st)) carriedStats.set(k, st);
+    if (Array.isArray(r.variants)) carriedVariants.set(k, r.variants);
   }
 }
 
@@ -331,7 +329,7 @@ for (const k of ['statsSnapshot', 'variantsSnapshot']) {
 }
 
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
-fs.writeFileSync(outFile, JSON.stringify(out, null, 2) + '\n', 'utf8');
+atomicWriteFile(outFile, JSON.stringify(out, null, 2) + '\n');
 console.log('in:', path.relative(process.cwd(), rawDir) || rawDir);
 console.log('records:', records.length, '→', path.relative(process.cwd(), outFile) || outFile);
 console.log('columnCount:', JSON.stringify(columnCount));
