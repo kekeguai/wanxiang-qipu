@@ -1,18 +1,19 @@
-"""Build site/dist/data/cards.json from the official card API snapshot (research/raw-20260925).
+"""Build site/dist/data/cards.json from an explicitly selected official card API snapshot.
 
 Images are cached as research/cache/cards/<sha256(url)[:24]>.png (downloaded once, not deployed).
 cards.json keeps the logical path assets/cards/<name>.png; run scripts/build_assets_v5.py next to
 convert them to site/dist/assets/c/*.webp and rewrite the paths.
-Usage: python3 scripts/build_data.py [--fetch]
---fetch re-downloads the five official endpoints into research/raw-<today> first.
+Usage: python3 scripts/build_data.py (--fetch | --raw <snapshot-dir>)
+--fetch downloads the five official endpoints into a fresh research/raw-<today> directory.
+--raw selects an existing complete snapshot explicitly; there is no implicit stale-snapshot fallback.
 site/dist/assets/c/ 里已有同名 webp 的卡图不再下载。卡图下不来时不写空路径：沿用旧 cards.json 里同一张卡
 同一字段的非空旧值；没有旧值，或官方 CDN 回 403/429，就以非零退出码退出，不写 cards.json。
 """
-import datetime, hashlib, html, json, re, sys, urllib.error, urllib.request
+import datetime, hashlib, html, json, os, re, shutil, sys, urllib.error, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW = ROOT / 'research' / 'raw-20260925'
+RAW = None
 ASSETS = ROOT / 'research' / 'cache' / 'cards'  # PNG 缓存（不上线）
 WEBP = ROOT / 'site' / 'dist' / 'assets' / 'c'  # build_assets_v5.py 转好的 webp（进仓库）
 OUT = ROOT / 'site' / 'dist' / 'data' / 'cards.json'
@@ -22,14 +23,81 @@ URL = 'https://game.gtimg.cn/images/amside/ide_timer/589094_oscard_new_{}.js'
 
 def fetch_raw():
     global RAW
-    RAW = ROOT / 'research' / ('raw-' + datetime.date.today().strftime('%Y%m%d'))
-    RAW.mkdir(parents=True, exist_ok=True)
-    for n in ENDPOINTS:
-        req = urllib.request.Request(URL.format(n), headers={'User-Agent': 'Mozilla/5.0'})
-        (RAW / f'oscard_{n}.js').write_bytes(urllib.request.urlopen(req, timeout=30).read())
+    target = ROOT / 'research' / ('raw-' + datetime.date.today().strftime('%Y%m%d'))
+    if target.exists():
+        raise FileExistsError(f'今日快照目录已存在，拒绝复用或覆盖: {target}；请显式指定其他输入或移走旧目录')
+    temp = target.with_name(target.name + f'.tmp-{os.getpid()}')
+    temp.mkdir(parents=True, exist_ok=False)
+    try:
+        for n in ENDPOINTS:
+            req = urllib.request.Request(URL.format(n), headers={'User-Agent': 'Mozilla/5.0'})
+            (temp / f'oscard_{n}.js').write_bytes(urllib.request.urlopen(req, timeout=30).read())
+        validate_snapshot(temp)
+        temp.rename(target)
+        RAW = target
+    except BaseException:
+        shutil.rmtree(temp, ignore_errors=True)
+        raise
+
+
+def validate_snapshot(snapshot_dir):
+    if not snapshot_dir.is_dir():
+        raise ValueError(f'快照目录不存在: {snapshot_dir}')
+    for n, key in ENDPOINTS.items():
+        source = snapshot_dir / f'oscard_{n}.js'
+        if not source.is_file():
+            raise ValueError(f'快照缺少端点 {n}: {source}')
+        text = source.read_text(encoding='utf-8')
+        try:
+            payload = json.loads(text[text.index('{'):text.rindex('}') + 1])
+        except (ValueError, json.JSONDecodeError) as e:
+            raise ValueError(f'端点 {n} JSON 无效: {source}: {e}') from e
+        rows = payload.get(key) if isinstance(payload, dict) else None
+        if not isinstance(rows, list) or not rows:
+            raise ValueError(f'端点 {n} 的 {key} 必须是非空数组: {source}')
+
+
+def snapshot_metadata(snapshot_dir):
+    match = re.fullmatch(r'raw-(\d{8})', snapshot_dir.name)
+    if not match:
+        raise ValueError(f'快照目录名必须是 raw-YYYYMMDD: {snapshot_dir.name}')
+    try:
+        date = datetime.datetime.strptime(match.group(1), '%Y%m%d').date()
+    except ValueError as e:
+        raise ValueError(f'快照目录日期无效: {snapshot_dir.name}') from e
+    return match.group(1), f'{date.month}/{date.day}'
+
+
+def select_snapshot(argv, root=ROOT):
+    fetch = False
+    raw_arg = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == '--fetch' and not fetch and raw_arg is None:
+            fetch = True
+        elif arg == '--raw' and raw_arg is None and not fetch and i + 1 < len(argv) and not argv[i + 1].startswith('--'):
+            raw_arg = argv[i + 1]
+            i += 1
+        else:
+            raise ValueError('用法: build_data.py (--fetch | --raw <snapshot-dir>)')
+        i += 1
+    if fetch == (raw_arg is not None):
+        raise ValueError('用法: build_data.py (--fetch | --raw <snapshot-dir>)')
+    if fetch:
+        return None
+    snapshot = Path(raw_arg)
+    if not snapshot.is_absolute():
+        snapshot = root / snapshot
+    snapshot = snapshot.resolve()
+    validate_snapshot(snapshot)
+    snapshot_metadata(snapshot)
+    return snapshot
 
 
 def load(n):
+    if RAW is None:
+        raise RuntimeError('必须先选择并校验卡牌快照')
     t = (RAW / f'oscard_{n}.js').read_text(encoding='utf-8')
     return json.loads(t[t.index('{'):t.rindex('}') + 1])[ENDPOINTS[n]]
 
@@ -70,6 +138,22 @@ def base(c):
     return {'id': c['id'], 'name': c['name'], 'tier': c.get('quality'), 'faction': c.get('relationName', ''),
             'text': clean(c.get('desc')), 'cost': (c.get('shopBuyCost') or {}).get('Count'),
             'img': local(c.get('thumb') or c.get('image'))}
+
+
+def validate_card_images(data):
+    required = {
+        'heroes': ('img', 'art'),
+        'effects': ('img',),
+        'equipment': ('img',),
+        'talents': ('img',),
+        'lords': ('img', 'art'),
+    }
+    missing = [f"{section} {card.get('id')} {card.get('name')} {field}"
+               for section, fields in required.items()
+               for card in data[section]
+               for field in fields
+               if not isinstance(card.get(field), str) or not card[field].strip()]
+    return missing
 
 
 def hero(c):
@@ -141,12 +225,18 @@ def keep_old(data):
 
 
 if __name__ == '__main__':
-    if '--fetch' in sys.argv:
-        fetch_raw()
-    snapshot = RAW.name.replace('raw-', '')
+    try:
+        selected = select_snapshot(sys.argv[1:])
+        if selected is None:
+            fetch_raw()
+        else:
+            RAW = selected
+    except Exception as e:
+        sys.exit(f'快照选择/校验失败: {e}')
+    snapshot, patch = snapshot_metadata(RAW)
     # patch 由快照日期推出（20261118 → 11/18），不再硬编码，免得和 snapshot 自相矛盾。
     data = {
-        'meta': {'season': 'S1', 'snapshot': snapshot, 'patch': f'{int(snapshot[4:6])}/{int(snapshot[6:8])}',
+        'meta': {'season': 'S1', 'snapshot': snapshot, 'patch': patch,
                  'source': 'game.gtimg.cn 官方卡牌接口'},
         'heroes': [hero(c) for c in load(1)],
         'effects': [with_related(c) for c in load(2)],
@@ -154,11 +244,11 @@ if __name__ == '__main__':
         'talents': [with_related(c) for c in load(8)],
         'lords': [lord(l) for l in load(16)],
     }
-    lost = keep_old(data)
+    lost = list(dict.fromkeys(keep_old(data) + validate_card_images(data)))
     if lost:
         for u, e in missing[:10]:
             print('  missing', u, e)
-        sys.exit(f'{len(lost)} 个 img/art 没有图，旧 cards.json 里也没有可沿用的值，不写 cards.json：' + '；'.join(lost[:10]))
+        sys.exit(f'{len(lost)} 个必需图片字段为空，旧 cards.json 里也没有可沿用的值，不写 cards.json：' + '；'.join(lost[:10]))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     # 必须显式 utf-8：Windows 上 write_text 默认走 locale（cp936），中文会写坏
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')

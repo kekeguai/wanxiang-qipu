@@ -2,6 +2,25 @@
 
 游戏版本：王者万象棋 S1 · 9/24。网站的每次发布都有发布号（`site/dist/release.json`），部署细节见 [docs/deployment.md](docs/deployment.md)。
 
+## v5.0.2 · 2026-12-02 · 卡池图片 fail-closed
+
+**数据流程**
+
+- 修复：`build_data.py` 必须显式选择卡牌快照（`--fetch` 或 `--raw <snapshot-dir>`），不再回退到固定的 `research/raw-20260925`；`--raw` 目录名必须是 `raw-YYYYMMDD`。
+- 修复：`--fetch` 先写到 `raw-YYYYMMDD.tmp-<pid>`，五个端点校验通过后才改名成正式快照；抓取失败清理临时目录，当天快照目录已存在时拒绝复用或覆盖。
+- 修复：读快照前校验五个端点文件、JSON 结构与非空数据；`meta.patch` 改由 `snapshot_metadata()` 从快照日期统一推出，不再在 `__main__` 里另算一份。
+- 修复：卡池每个必需图片字段（英雄 `img`/`art`、效果/装备/天赋 `img`、棋手 `img`/`art`）必须能从本次响应取得或从旧 `cards.json` 沿用，否则以非零退出码退出、不写 `cards.json`。
+- 新增：`scripts/lib/card-images.mjs`（`validateCardImages`）与回归测试 `scripts/lib/card-images.test.mjs`；`scripts/tests/test_build_data.py` 改为离线快照与卡图路径回归，所有请求都 mock。
+
+**验证与部署**
+
+- 修复：`verify-site.mjs` 接入 `validateCardImages`，卡池图片路径统一由它断言，删掉逐处重复的 `file()` 调用。
+
+**CI 与文档**
+
+- CI：`verify.yml` 在 Linux 与 Windows 各加一步卡池图片路径回归；Windows 另跑快照/卡图 Python 回归（`PYTHONUTF8: 1`）。
+- 文档：`docs/data-pipeline.md` 更新 `--fetch` / `--raw` 用法与快照完整性校验说明。
+
 ## v5.0.1 · 2026-11-20 · 维护性修复
 
 **安全**
