@@ -24,6 +24,8 @@ jobs:
         run: node scripts/validate.mjs
       - name: 数据完整性
         run: node scripts/verify-site.mjs
+      - name: 发布清单与 site/dist 一致
+        run: python3 scripts/verify_release.py
       - name: 真实浏览器交互
         run: node scripts/verify-ui.mjs
       - name: 副驾回放
@@ -45,3 +47,7 @@ jobs:
           node-version: 22
       - name: 数据完整性（Windows）
         run: node scripts/verify-site.mjs
+      - name: 发布清单与 site/dist 一致（Windows）
+        run: python scripts/verify_release.py
+        env:
+          PYTHONUTF8: 1 # stdout 是管道时默认按 cp1252 编码，print 中文会抛 UnicodeEncodeError
