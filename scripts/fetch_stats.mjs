@@ -9,6 +9,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { assertCaptureBatchComplete, findRejectedCapture } from './lib/antibot.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHROME_CANDIDATES = [
@@ -152,22 +153,30 @@ await send('Network.enable');
 await send('Page.addScriptToEvaluateOnNewDocument', {
   source: `
 window.__wxqCap = [];
+window.__wxqPending = [];
 (() => {
   const orig = window.fetch;
   window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url);
     const p = orig.apply(this, arguments);
     if (url && url.includes('/wzwxq/lineups/search')) {
+      const capture = { state: 'pending' };
+      window.__wxqPending.push(capture);
       p.then((res) => res.clone().text().then((text) => {
         let json = null;
         try { json = JSON.parse(text); } catch {}
-        window.__wxqCap.push({
+        Object.assign(capture, {
           at: new Date().toISOString(),
           body: String((init && init.body) || ''),
           status: res.status,
+          text,
           json,
+          state: 'complete',
         });
-      })).catch(() => {});
+        window.__wxqCap.push(capture);
+      })).catch((error) => {
+        Object.assign(capture, { state: 'network-error', error: String(error) });
+      });
     }
     return p;
   };
@@ -219,9 +228,10 @@ if (opt !== 'clicked') {
 }
 
 const collect = async () =>
-  JSON.parse(await ev('JSON.stringify(window.__wxqCap || [])') || '[]');
+  JSON.parse(await ev('JSON.stringify({ caps: window.__wxqCap || [], pending: window.__wxqPending || [] })') || '{"caps":[],"pending":[]}');
+const capsFrom = (collected) => assertCaptureBatchComplete(collected);
 
-let caps = await collect();
+let caps = capsFrom(await collect());
 if (!caps.length) {
   ws.close();
   killChrome();
@@ -229,14 +239,15 @@ if (!caps.length) {
   process.exit(1);
 }
 
-const fail = caps.find((c) => !c.json || c.json.success !== true);
-if (fail) {
+const reject = (captures) => {
+  const error = findRejectedCapture(captures);
+  if (!error) return;
   ws.close();
   killChrome();
-  console.error('接口返回失败：', JSON.stringify(fail.json || { status: fail.status }));
-  console.error('（签名重放不可行；这是站点对本机/IP 的拒绝，等它恢复再跑）');
-  process.exit(1);
-}
+  throw error;
+};
+
+reject(caps);
 
 // 记下页面实际使用的查询参数（minimumCount 等），写进输出便于复核
 const actualQuery = (() => {
@@ -271,7 +282,8 @@ for (let i = 0; i < 60; i++) {
     return 'scroll';
   })()`);
   await sleep(2500);
-  caps = await collect();
+  caps = capsFrom(await collect());
+  reject(caps);
   const lineups = new Map();
   for (const c of caps) for (const l of c.json?.data?.lineups || []) lineups.set(l.rosterKey, l);
   const total = caps[0]?.json?.data?.total ?? null;

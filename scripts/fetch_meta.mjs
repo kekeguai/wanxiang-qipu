@@ -1,11 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { captureSequentially, validateLordPage, validateMetaPage } from './lib/meta-capture.mjs';
 // 读取 datawxq.com 公开页面（像普通访客一样浏览，不调用其签名接口），保存棋手榜与阵容榜（全部 + 每个禁用阵营）。
 // node scripts/fetch_meta.mjs  → research/v2/datawxq-<日期>/ ，之后 python3 scripts/build_meta.py
-import { mkdirSync } from 'node:fs';
 const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-const outDir = process.argv[2] || new URL(`../research/v2/datawxq-${day}`, import.meta.url).pathname;
-mkdirSync(outDir, { recursive: true });
+const outDir = process.argv[2] || fileURLToPath(new URL(`../research/v2/datawxq-${day}`, import.meta.url));
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const port = 9400 + Math.floor(Math.random() * 90);
 const proc = spawn(CHROME, ['--headless=new', '--disable-gpu', `--remote-debugging-port=${port}`, '--user-data-dir=/tmp/wx-bans2-' + port, 'about:blank'], { stdio: 'ignore', detached: process.platform !== 'win32' });
@@ -36,13 +37,33 @@ process.on('uncaughtException', (e) => { console.error(e); killChrome(); process
 process.on('unhandledRejection', (e) => { console.error(e); killChrome(); process.exit(1); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let info; for (let i = 0; i < 50 && !info; i++) { try { info = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); } catch { await sleep(200); } }
-const ws = new WebSocket(info.find((t) => t.type === 'page').webSocketDebuggerUrl);
+const target = info?.find((t) => t.type === 'page');
+if (!target) throw new Error('Chrome 没有暴露 page target');
+const ws = new WebSocket(target.webSocketDebuggerUrl);
 await new Promise((r) => ws.addEventListener('open', r));
 let id = 0; const pending = new Map();
-ws.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } });
+const responses = [];
+const responseBodies = new Map();
+ws.addEventListener('message', (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
+  else if (m.method === 'Network.responseReceived' && /datawxq\.com/.test(m.params.response.url)) {
+    const row = { status: m.params.response.status, url: m.params.response.url, type: m.params.type, requestId: m.params.requestId };
+    responses.push(row);
+    if (m.params.type === 'Document' || m.params.type === 'XHR' || m.params.type === 'Fetch') {
+      send('Network.getResponseBody', { requestId: m.params.requestId }).then((result) => {
+        const text = result?.result?.body || '';
+        responseBodies.set(m.params.requestId, text);
+        row.text = text;
+      }).catch(() => {});
+    }
+  } else if (m.method === 'Network.loadingFailed' && /datawxq\.com/.test(m.params.request?.url || '')) {
+    responses.push({ status: 0, url: m.params.request.url, type: m.params.type, error: m.params.errorText || 'loading failed' });
+  }
+});
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const call = async (fn, ...args) => (await send('Runtime.evaluate', { expression: `(${fn.toString()})(...${JSON.stringify(args)})`, returnByValue: true, awaitPromise: true })).result.result.value;
-await send('Page.enable'); await send('Runtime.enable');
+await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 2400, deviceScaleFactor: 1, mobile: false });
 
 function extract() {
@@ -68,24 +89,57 @@ function pickFaction(fac) {
   }, 900));
 }
 function closePopper() { document.body.click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return true; }
-
-async function load() {
-  await send('Page.navigate', { url: 'https://www.datawxq.com/lineups' }); await sleep(9000);
-}
+async function load() { await send('Page.navigate', { url: 'https://www.datawxq.com/lineups' }); await sleep(9000); }
 async function scrollAll() { for (let k = 0; k < 6; k++) { await call(() => window.scrollBy(0, 2500)); await sleep(700); } await call(() => window.scrollTo(0, 0)); await sleep(400); }
-await send('Page.navigate', { url: 'https://www.datawxq.com/rankings/commanders' }); await sleep(9000);
-await scrollAll();
-writeFileSync(`${outDir}/lords.txt`, 'https://www.datawxq.com/rankings/commanders\n' + await call(() => document.body.innerText));
-await load(); await scrollAll();
-const all = await call(extract);
-writeFileSync(`${outDir}/lineups-all.json`, JSON.stringify(all, null, 1));
-console.log('all', all.length, JSON.stringify(all[0]).slice(0, 600));
-for (const fac of ['河洛', '逐鹿', '日落海', '三分之地', '大河流域']) {
+async function captureItem(item) {
+  const responseStart = responses.length;
+  if (item.kind === 'lords') {
+    await send('Page.navigate', { url: 'https://www.datawxq.com/rankings/commanders' }); await sleep(9000);
+    await scrollAll();
+    const bodyText = await call(() => document.body.innerText);
+    const statuses = responses.splice(responseStart).map((row) => ({
+      ...row,
+      text: row.text || responseBodies.get(row.requestId) || '',
+    }));
+    return { bodyText, text: validateLordPage(bodyText, statuses) };
+  }
+
   await load();
-  const r = await call(pickFaction, fac);
-  await sleep(700); await call(closePopper); await sleep(4000); await scrollAll();
+  let r = '';
+  if (item.kind === 'faction') {
+    r = await call(pickFaction, item.fac);
+    await sleep(700); await call(closePopper); await sleep(4000);
+  }
+  await scrollAll();
+  const bodyText = await call(() => document.body.innerText);
   const cards = await call(extract);
-  const label = await call(() => document.querySelector('.lineups-filter-trigger--faction')?.innerText.replace(/\n/g, ' '));
+  const statuses = responses.splice(responseStart).map((row) => ({
+    ...row,
+    text: row.text || responseBodies.get(row.requestId) || '',
+  }));
+  let label = '';
+  if (item.kind === 'faction') {
+    label = await call(() => document.querySelector('.lineups-filter-trigger--faction')?.innerText.replace(/\n/g, ' '));
+    if (!label || !label.includes(item.fac)) throw new Error(`阵营筛选未生效（${item.fac}）：${r} / ${label || ''}`);
+  }
+  return { bodyText, cards, label, r, statuses };
+}
+
+const pages = await captureSequentially([
+  { kind: 'lords', source: 'datawxq 棋手榜' },
+  { kind: 'all', source: 'datawxq 全部阵容', requireCards: true },
+  ...['河洛', '逐鹿', '日落海', '三分之地', '大河流域'].map((fac) => ({
+    kind: 'faction', fac, source: `datawxq ${fac} 阵容`, requireCards: true,
+  })),
+], captureItem);
+const [lordsPage, allPage, ...factionData] = pages;
+
+// 先完成全量抓取与校验，再创建快照目录或写任何结果，避免拒绝/空页留下半快照。
+mkdirSync(outDir, { recursive: true });
+writeFileSync(`${outDir}/lords.txt`, 'https://www.datawxq.com/rankings/commanders\n' + lordsPage.text);
+writeFileSync(`${outDir}/lineups-all.json`, JSON.stringify(allPage.cards, null, 1));
+console.log('all', allPage.cards.length, JSON.stringify(allPage.cards[0]).slice(0, 600));
+for (const { fac, r, label, cards } of factionData) {
   writeFileSync(`${outDir}/lineups-ban-${fac}.json`, JSON.stringify({ r, label, cards }, null, 1));
   console.log(fac, r, '|', label, '|', cards.length);
 }

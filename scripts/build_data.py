@@ -10,6 +10,7 @@ site/dist/assets/c/ 里已有同名 webp 的卡图不再下载。卡图下不来
 """
 import datetime, hashlib, html, json, re, sys, urllib.error, urllib.request
 from pathlib import Path
+from antibot import AntiBotError, read_url
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / 'research' / 'raw-20260925'
@@ -25,8 +26,12 @@ def fetch_raw():
     RAW = ROOT / 'research' / ('raw-' + datetime.date.today().strftime('%Y%m%d'))
     RAW.mkdir(parents=True, exist_ok=True)
     for n in ENDPOINTS:
-        req = urllib.request.Request(URL.format(n), headers={'User-Agent': 'Mozilla/5.0'})
-        (RAW / f'oscard_{n}.js').write_bytes(urllib.request.urlopen(req, timeout=30).read())
+        url = URL.format(n)
+        try:
+            body = read_url(url, timeout=30, headers={'User-Agent': 'Mozilla/5.0'})
+        except AntiBotError as e:
+            raise SystemExit(str(e))
+        (RAW / f'oscard_{n}.js').write_bytes(body)
 
 
 def load(n):
@@ -51,16 +56,14 @@ def local(url):
     if not p.exists() and not (WEBP / (p.stem + '.webp')).exists():
         ASSETS.mkdir(parents=True, exist_ok=True)
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://wxq.qq.com/'})
-            b = urllib.request.urlopen(req, timeout=25).read()
+            b = read_url(url, timeout=25, headers={'User-Agent': 'Mozilla/5.0', 'Referer': 'https://wxq.qq.com/'})
             if b.startswith(b'\x89PNG') or b.startswith(b'\xff\xd8') or b[:4] == b'RIFF':
                 p.write_bytes(b)
             else:
                 raise ValueError('not an image')
-        except Exception as e:  # 记下继续；空值由 keep_old() 用旧 cards.json 兜底，兜不住就整体失败
-            # 403/429 按风控拒绝处理：立即停下，后面的图不再请求，也不写 cards.json
-            if isinstance(e, urllib.error.HTTPError) and e.code in (403, 429):
-                sys.exit(f'HTTP {e.code} {url}：按风控拒绝处理，停止下载，不写 cards.json')
+        except AntiBotError as e:
+            raise SystemExit(f'{e}，不写 cards.json')
+        except Exception as e:  # 普通失败记下；空值由 keep_old() 沿用旧 cards.json，兜不住则整体失败
             missing.append((url, str(e)))
             return ''
     return 'assets/cards/' + name
