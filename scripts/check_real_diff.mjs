@@ -7,7 +7,8 @@
 // 它的哈希也必然变，所以比对清单时把 data/cards.json 这一项一并去掉——
 // 如果 cards.json 除了 snapshot 真的还有别的改动，上面的 cards 比对已经会报出来。
 //
-// 退出码：0 = 没有真实数据变更；1 = 有真实变更。
+// 退出码：0 = 没有真实数据变更；2 = 有真实变更；1 = 出错（生成物缺失、HEAD 里读不到原文件、
+// git 或 JSON 解析失败等），此时判断不了有没有变更，调用方必须当失败处理，不能当成有变更去开 PR。
 // node scripts/check_real_diff.mjs
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -25,21 +26,22 @@ const git = (...args) => execFileSync('git', [...SAFE, ...args], { cwd: ROOT, en
 const read = (p) => readFileSync(path.join(ROOT, p), 'utf8');
 const lines = (s) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
-// HEAD 里的原文件；拿不到就当「原文件不存在」，按有变更处理
+// 显式的出错路径：打印原因后退出 1。未捕获的异常（git 失败、JSON 解析失败等）Node 默认也以 1 退出。
+function fail(msg) {
+  console.error(`check_real_diff 出错：${msg}`);
+  process.exit(1);
+}
+
+// HEAD 里的原文件。HEAD 里没有这个文件或 git 出错时直接抛异常（退出码 1），不再吞掉当成「有变更」
 function head(p) {
-  try {
-    return git('show', `HEAD:${p}`);
-  } catch {
-    return null;
-  }
+  return git('show', `HEAD:${p}`);
 }
 
 // cards.json：只忽略 meta.snapshot，其余逐字段比对
 function cardsDiff() {
-  const oldText = head(CARDS);
-  if (oldText == null) return `${CARDS} 在 HEAD 里不存在`;
-  if (!existsSync(path.join(ROOT, CARDS))) return `${CARDS} 没有生成`;
-  const a = JSON.parse(oldText);
+  // 生成物不在说明前面的生成步骤出了问题，按出错处理，不当成「有变更」
+  if (!existsSync(path.join(ROOT, CARDS))) fail(`${CARDS} 没有生成`);
+  const a = JSON.parse(head(CARDS));
   const b = JSON.parse(read(CARDS));
   if (a.meta) delete a.meta.snapshot;
   if (b.meta) delete b.meta.snapshot;
@@ -51,10 +53,8 @@ function cardsDiff() {
 
 // release.json：忽略 release 时间戳，以及随 snapshot 变的 cards.json 哈希
 function releaseDiff() {
-  const oldText = head(REL);
-  if (oldText == null) return `${REL} 在 HEAD 里不存在`;
-  if (!existsSync(path.join(ROOT, REL))) return `${REL} 没有生成`;
-  const a = JSON.parse(oldText);
+  if (!existsSync(path.join(ROOT, REL))) fail(`${REL} 没有生成`);
+  const a = JSON.parse(head(REL));
   const b = JSON.parse(read(REL));
   delete a.release;
   delete b.release;
@@ -83,4 +83,4 @@ if (!reasons.length) {
 }
 console.log(reasons.join('\n'));
 console.log('REAL_CHANGES');
-process.exit(1);
+process.exit(2);
