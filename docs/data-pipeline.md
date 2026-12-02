@@ -28,11 +28,14 @@ brew install potrace                 # 阵营 / 关键词图标矢量化（build
 
 ```sh
 python3 scripts/build_data.py --fetch
+# 或者明确指定一个已有且完整的快照目录
+python3 scripts/build_data.py --raw research/raw-YYYYMMDD
 ```
 
-- 从官方卡牌接口下载 5 个端点（英雄、效果、装备、天赋、棋手）到 `research/raw-<今天>/`，生成 `site/dist/data/cards.json`。
+- 从官方卡牌接口下载 5 个端点（英雄、效果、装备、天赋、棋手）到全新的 `research/raw-YYYYMMDD/`，校验完整后生成 `site/dist/data/cards.json`。当天快照目录已存在时拒绝复用/覆盖；抓取失败会清理本次临时快照。
+- 构建必须明确选择 `--fetch` 或 `--raw <snapshot-dir>`；`--raw` 目录名须为有效的 `raw-YYYYMMDD`，脚本不会回退到固定旧快照。
+- 读取快照前会检查五个端点文件、JSON 结构及非空数据；卡池每个必需图片字段必须能从新响应取得或从旧 `cards.json` 沿用，否则拒绝写入。
 - 卡面图片按 URL 的 SHA-256 命名，缓存在 `research/cache/cards/`（不进仓库、不上线），已存在的不重复下载。
-- 不加 `--fetch` 时用 `research/raw-20260925/` 的快照重建。
 
 ## 2. 卡图转 WebP、棋手立绘、图标
 

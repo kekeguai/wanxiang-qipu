@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { validateCardImages } from './lib/card-images.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const D = path.join(ROOT, 'site/dist');
 // 动态 import 只接受 file:/data:/node: URL；Windows 的 D:\… 会被 ESM loader 拒绝。
@@ -19,6 +20,8 @@ for (const k of ['heroes', 'effects', 'equipment', 'talents']) for (const c of c
 const fails = [];
 const ok = (c, m) => { if (!c) fails.push(m); };
 const file = (p) => ok(p && existsSync(path.join(D, p)), `缺文件 ${p}`);
+const imageProblems = validateCardImages(cards, (p) => p && existsSync(path.join(D, p)));
+for (const problem of imageProblems) ok(false, problem);
 
 ok(STAGES.length === 7, '阶段数');
 for (const r of ROUTES) {
@@ -68,12 +71,10 @@ for (const [n, l] of Object.entries(FACTS.lords)) { file(l.img); file(l.small); 
 for (const c of cards.lords) ok(FACTS.lords[c.name], `棋手 ${c.name} 不在 facts.lords`);
 ok(Object.keys(FACTS.lords).length === cards.lords.length, `棋手数 ${Object.keys(FACTS.lords).length} != 卡池 ${cards.lords.length}`);
 for (const c of cards.heroes) {
-  file(c.img); file(c.art);
   // 卡牌弹窗的属性表要显示这 10 项（app.js statTable），缺一项就会少一行，别让它在页面上悄悄消失。
   const s = c.stats || {};
   for (const k of ['hp', 'atk', 'ap', 'phyDefense', 'magDefense', 'criticalRate', 'criticalEffect', 'moveSpeed', 'mana0', 'as']) ok(typeof s[k] === 'number', `${c.name} 缺属性 ${k}`);
 }
-for (const k of ['effects', 'equipment', 'talents']) for (const c of cards[k]) if (c.img) file(c.img);
 for (const v of Object.values(art.card)) file(v);
 ok(RULES.length >= 6, '规则数');
 for (const p of ['index.html', 'app.js', 'app.css', 'glass.js', 'fonts/shuhei.woff2', 'assets/og.jpg', 'assets/icon.svg', 'robots.txt', 'sitemap.xml']) file(p);
