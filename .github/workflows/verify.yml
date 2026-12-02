@@ -34,6 +34,8 @@ jobs:
         run: node scripts/sync_readme.mjs --check
       - name: 变阵不变量回归（fetch 窗口加固）
         run: node scripts/lib/variant-invariants.test.mjs
+      - name: gen_comps 安全覆盖回归
+        run: node scripts/gen_comps.test.mjs
       - name: 卡图路径回归（下载失败不写空路径）
         run: python3 -m unittest discover -s scripts/tests -v
 
@@ -53,3 +55,5 @@ jobs:
         run: python scripts/verify_release.py
         env:
           PYTHONUTF8: 1 # stdout 是管道时默认按 cp1252 编码，print 中文会抛 UnicodeEncodeError
+      - name: gen_comps 安全覆盖回归（Windows）
+        run: node scripts/gen_comps.test.mjs
