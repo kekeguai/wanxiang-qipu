@@ -1,7 +1,7 @@
 // 真实浏览器交互测试（v5）：开局禁用→方案、我的棋手、对局模式翻页/键盘/持久化、路线页各区块、棋手、查牌、抽屉、四种宽度无横向溢出、无脚本错误。
 // node scripts/verify-ui.mjs          自带静态服务器测 site/dist
 // node scripts/verify-ui.mjs <base>   测已部署的站点，例如 https://wanxiang.52-198-144-26.sslip.io/
-// GPU=1 时开启 WebGL，检查玻璃画布真的在画；CHROME=<路径> 指定浏览器
+// GPU=1 时开启 WebGL，检查玻璃画布真的在画、群像图慢时答案文字不等它；CHROME=<路径> 指定浏览器
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, openSync, readFileSync, statSync } from 'node:fs';
@@ -310,6 +310,27 @@ check('四种宽度 × 6 页无横向溢出', !results.some((r) => r[1].startsWi
 if (GPU) {
   await size(1180, 820); await go('/?ban=%E6%B2%B3%E6%B4%9B', 3500);
   check('WebGL：首页玻璃画布在画', await ev(`(() => { const c = document.querySelector('#gl'); const g = c.getContext('webgl2'); if (!g) return false; const p = new Uint8Array(4); g.readPixels(c.width >> 1, c.height >> 1, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return c.width > 100; })()`));
+  // 群像图（L[n].small）慢不能挡住答案文字：用 CDP Fetch 把这些图扣住 3s 再放行，#ans 的文字要在打开页面 1s 内出来
+  const smalls = new Set(Object.values(FACTS.lords).filter((x) => x.small).map((x) => new URL(x.small, BASE).pathname));
+  let held = 0;
+  const hold = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.method !== 'Fetch.requestPaused') return;
+    const slow = smalls.has(new URL(m.params.request.url).pathname);
+    if (slow) held++;
+    setTimeout(() => send('Fetch.continueRequest', { requestId: m.params.requestId }), slow ? 3000 : 0);
+  };
+  ws.addEventListener('message', hold);
+  await send('Network.setCacheDisabled', { cacheDisabled: true });
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Image' }] });
+  const mark = await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, o) => { if (document.querySelector('#ans h2')?.textContent.trim()) { window.__ansAt = performance.now(); o.disconnect(); } }).observe(document, { childList: true, subtree: true });` });
+  // 等够 3s 放行 + 停在群像上 + 推开玻璃，后面「没有脚本错误」才能把这段也算进去
+  await go('/?ban=%E6%B2%B3%E6%B4%9B', 6000);
+  const ansAt = await ev(`window.__ansAt`);
+  check('WebGL：群像图晚到 3s，答案文字 1s 内先出来', held > 0 && ansAt < 1000, `扣住 ${held} 张群像图，答案文字 ${ansAt == null ? '没出来' : Math.round(ansAt) + 'ms'}`);
+  await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: mark.result.identifier });
+  await send('Fetch.disable'); await send('Network.setCacheDisabled', { cacheDisabled: false });
+  ws.removeEventListener('message', hold);
 }
 check('没有脚本错误', errors.length === 0, errors.join(' | '));
 check('没有 404', bad.length === 0, bad.slice(0, 5).join(' | '));

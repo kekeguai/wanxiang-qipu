@@ -152,6 +152,7 @@ function picksFor(ban) {
 // ---------- 页面：开局 ----------
 let glass = null;
 let answered = null;
+let paraded = null;
 
 function homePage(q) {
   const ban = q.get('ban') || '未知';
@@ -289,19 +290,20 @@ async function homeMount(q) {
     stage.insertAdjacentHTML('afterbegin', `<img class="still" alt="" src="${esc(L['孙小宾'].img)}" style="object-fit:contain;object-position:50% 100%">`);
   } else {
     glass = g;
-    const parade = await composeParade(paradeLords.map((n) => L[n].small), { h: 900, dark });
-    if (glass !== g) return;
-    g.set(0, parade, 0, 0, true);
-    g.panSpeed = RM ? 0 : 0.012;
-    g.open = -1;
-    g.draw(); g.kick();
-    stage.addEventListener('pointermove', (e) => {
-      const b = stage.getBoundingClientRect();
-      g.pointer((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
+    paraded = composeParade(paradeLords.map((n) => L[n].small), { h: 900, dark }).then((parade) => {
+      if (glass !== g) return;
+      g.set(0, parade, 0, 0, true);
+      g.panSpeed = RM ? 0 : 0.012;
+      g.open = -1;
+      g.draw(); g.kick();
+      stage.addEventListener('pointermove', (e) => {
+        const b = stage.getBoundingClientRect();
+        g.pointer((e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height);
+      });
+      stage.addEventListener('pointerleave', () => g.pointer(0.5, 0.5));
     });
-    stage.addEventListener('pointerleave', () => g.pointer(0.5, 0.5));
   }
-  // 文字立即出现；玻璃先停在棋手群像上，再推开露出答案
+  // 文字立即出现，不等图片；群像和答案图同时加载，玻璃先停在棋手群像上，再推开露出答案
   showAnswer(ban, { quiet: true, glassDelay: RM ? 0 : 700 });
 }
 
@@ -326,6 +328,8 @@ async function showAnswer(ban, o = {}) {
     const b = stage.getBoundingClientRect();
     const scale = Math.min(1.6, devicePixelRatio || 1);
     const cv = await composeAnswer({ splash: f.splash?.src, lord: L[p.lord]?.img, w: Math.round(b.width * scale), h: Math.round(b.height * scale), dark, fx: (f.splash?.fx ?? 60) / 100, fy: 0.3 });
+    // 答案图先到也要等群像贴上玻璃，否则群像会把推开的答案又盖回去
+    await paraded;
     if (o.glassDelay) await new Promise((ok) => setTimeout(ok, o.glassDelay));
     if (g !== glass || answered !== key) return;
     if (g.bInfo) { g.swap(); g.pan = 0; g.panSpeed = 0; }
