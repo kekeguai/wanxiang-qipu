@@ -216,8 +216,8 @@ await ev(`document.querySelector('#sheet').close()`);
 await go('/rules');
 check('规则页', await ev(`document.querySelectorAll('.rule').length`) >= 6);
 check('热门但别打：6 条', await ev(`document.querySelectorAll('.traps .trap').length`) === 6);
-check('热门但别打：有统计的显示实测名次和场次', await ev(`(() => [...document.querySelectorAll('.traps .trap')].some(x => /实测 [\d,]+ 局/.test(x.textContent)))()`));
-check('热门但别打：无统计与实测互补覆盖全部陷阱', await ev(`(() => { const traps = [...document.querySelectorAll('.traps .trap')]; const none = traps.filter(x => x.querySelector('.rm .src')?.textContent === '暂无统计').length; const measured = traps.filter(x => /实测 [\d,]+ 局/.test(x.textContent)).length; return traps.length > 0 && none + measured === traps.length; })()`));
+check('热门但别打：有统计的显示实测名次和场次', await ev(`(() => [...document.querySelectorAll('.traps .trap')].some(x => /实测 [0-9,]+ 局/.test(x.textContent)))()`));
+check('热门但别打：无统计与实测互补覆盖全部陷阱', await ev(`(() => { const traps = [...document.querySelectorAll('.traps .trap')]; const none = traps.filter(x => x.querySelector('.rm .src')?.textContent === '暂无统计').length; const measured = traps.filter(x => /实测 [0-9,]+ 局/.test(x.textContent)).length; return traps.length > 0 && none + measured === traps.length; })()`));
 
 check('热门高导入：4 条并带说明', await ev(`(() => { const h = document.querySelector('.hotnos'); return !!h && h.querySelectorAll('li').length === 4 && h.textContent.includes('452 万') && h.textContent.includes('273 万') && h.textContent.includes('无法判定强弱'); })()`));
 check('热门但别打：不把无统计的写成坑', await ev(`!document.querySelector('.traps')?.textContent.includes('坑')`));
