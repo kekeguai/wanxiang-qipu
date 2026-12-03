@@ -68,7 +68,16 @@ try {
   const carried = JSON.parse(fs.readFileSync(carryFile, 'utf8'));
   const carriedRecord = carried.records.find((r) => r.primaryColumn === 'general');
   ok('stats 与 variants 按 rosterKey 继承', carriedRecord.stats.count === 1234 && carriedRecord.variants[0].lineupKey === 'fixture-variant');
-  ok('两个抓取快照元数据继承', carried.statsSnapshot.recordsFilled === 1 && carried.variantsSnapshot.variantsTotal === 7);
+  // 快照元数据的 source / fetchedAt 原样继承，但 recordsFilled / recordsWithVariants / variantsTotal
+  // 必须按当前 records 重算——扩容后继承来的 stats/variants 会落到更多记录上，沿用旧计数就与数据不自洽。
+  const carriedWithStats = carried.records.filter((r) => r.stats && r.stats.source === 'datawxq.com').length;
+  const carriedWithVars = carried.records.filter((r) => Array.isArray(r.variants));
+  ok('两个抓取快照元数据按当前 records 重算',
+    carried.statsSnapshot.recordsFilled === carriedWithStats &&
+    carried.variantsSnapshot.recordsWithVariants === carriedWithVars.length &&
+    carried.variantsSnapshot.variantsTotal === carriedWithVars.reduce((n, r) => n + r.variants.length, 0) &&
+    carried.statsSnapshot.recordsFilled === 1 &&
+    carried.variantsSnapshot.variantsTotal === 1);
   ok('替换后 JSON 完整且无临时文件', carried.records.length === 3 && leftovers(carryDir).length === 0, leftovers(carryDir));
 
   for (const [label, contents] of [['损坏 JSON', '{'], ['records 结构无效', JSON.stringify({ records: {} })]]) {
