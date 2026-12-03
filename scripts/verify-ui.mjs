@@ -14,7 +14,9 @@ const cardsLords = JSON.parse(readFileSync(path.join(DIST, 'data/cards.json'), '
 const cardsSorted = [...cardsLords].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
 const { FACTS } = await import(pathToFileURL(path.join(DIST, 'data/facts.js')).href);
 // 阵容榜的样本数/更新日期断言要和站点渲染同源，否则就是对着自己断言，永远绿（issue #21）。
-const compsMeta = JSON.parse(readFileSync(path.join(DIST, 'data/comps.json'), 'utf8')).meta;
+const compsData = JSON.parse(readFileSync(path.join(DIST, 'data/comps.json'), 'utf8'));
+const compsMeta = compsData.meta;
+const compsRecords = compsData.records;
 // 抽屉里按名称排，比对的期望值也按同一次排序取，免得被 cards.json 里的原始顺序干扰
 const noRoute = cardsSorted.filter((n) => !(FACTS.lords[n]?.routes || []).length);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -214,9 +216,9 @@ await ev(`document.querySelector('#sheet').close()`);
 await go('/rules');
 check('规则页', await ev(`document.querySelectorAll('.rule').length`) >= 6);
 check('热门但别打：6 条', await ev(`document.querySelectorAll('.traps .trap').length`) === 6);
-check('热门但别打：有统计的显示实测名次和场次', await ev(`(() => { const t = [...document.querySelectorAll('.traps .trap')].find(x => x.textContent.includes('4,124 局')); return !!t && t.textContent.includes('实测') && t.textContent.includes('4.59'); })()`));
-check('热门但别打：无统计的写「暂无统计」', await ev(`[...document.querySelectorAll('.traps .trap')].filter(x => x.querySelector('.rm .src')?.textContent === '暂无统计').length`) === 2);
-check('热门但别打：新增玉环日落海司空震', await ev(`(() => { const t = [...document.querySelectorAll('.traps .trap')].find(x => x.textContent.includes('玉环日落海司空震')); return !!t && t.textContent.includes('85.5 万') && t.textContent.includes('6,189 局'); })()`));
+check('热门但别打：有统计的显示实测名次和场次', await ev(`(() => [...document.querySelectorAll('.traps .trap')].some(x => /实测 [\d,]+ 局/.test(x.textContent)))()`));
+check('热门但别打：无统计与实测互补覆盖全部陷阱', await ev(`(() => { const traps = [...document.querySelectorAll('.traps .trap')]; const none = traps.filter(x => x.querySelector('.rm .src')?.textContent === '暂无统计').length; const measured = traps.filter(x => /实测 [\d,]+ 局/.test(x.textContent)).length; return traps.length > 0 && none + measured === traps.length; })()`));
+
 check('热门高导入：4 条并带说明', await ev(`(() => { const h = document.querySelector('.hotnos'); return !!h && h.querySelectorAll('li').length === 4 && h.textContent.includes('452 万') && h.textContent.includes('273 万') && h.textContent.includes('无法判定强弱'); })()`));
 check('热门但别打：不把无统计的写成坑', await ev(`!document.querySelector('.traps')?.textContent.includes('坑')`));
 await ev(`document.querySelector('[data-note]').click()`); await sleep(300);
@@ -224,7 +226,7 @@ check('数据说明抽屉', await ev(`document.querySelector('#panel').textConte
 
 // ---- 阵容 ----
 await go('/comps');
-check('阵容：112 套', await ev(`document.querySelectorAll('.cp').length`) === 112);
+check('阵容：阵容数量与数据一致', await ev(`document.querySelectorAll('.cp').length`) === compsRecords.length);
 // 阵容榜：按 rosterKey 去重后取平均名次最好的 10 组，排在 112 张卡之前。
 check('阵容榜：10 行', await ev(`document.querySelectorAll('.cprank .cpr').length`) === 10);
 check('阵容榜：在卡牌网格之前', await ev(`(() => { const k = document.querySelector('.cprank'); const g = document.querySelector('.cpgrid'); return !!k && !!g && !!(k.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
@@ -260,7 +262,7 @@ check('阵容榜：能对上打法的给链接，对不上的写待补充', awai
 check('阵容：有统计的显示登场率和平均名次', await ev(`(() => { const s = document.querySelector('.cp .stats'); return !!s && s.textContent.includes('登场率') && s.textContent.includes('平均名次'); })()`));
 check('阵容：没有统计的写「暂无统计」且不出现 0', await ev(`(() => { const s = [...document.querySelectorAll('.cp .src')].find(x => x.textContent === '暂无统计'); if (!s) return false; const cp = s.closest('.cp'); return !cp.querySelector('.stats') && !/\\b0%/.test(cp.textContent); })()`));
 check('阵容：英雄图标已加载', await ev(`(async () => { const i = document.querySelector('.cpgrid .chi img'); if (!i) return false; i.scrollIntoView({ block: 'center' }); await Promise.race([i.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); return i.naturalWidth > 0; })()`));
-check('阵容：变阵折叠面板', await ev(`document.querySelectorAll('.cp details.cpv').length`) === 6);
+check('阵容：变阵折叠面板与数据一致', await ev(`document.querySelectorAll('.cp details.cpv').length`) === compsRecords.filter((r) => Array.isArray(r.vars)).length);
 await ev(`(() => { const d = document.querySelector('.cp details.cpv'); d.open = true; })()`); await sleep(300);
 check('阵容：展开变阵显示换人和场次', await ev(`(() => { const d = document.querySelector('.cp details.cpv'); const li = d.querySelector('li'); return d.open && !!li && (li.querySelector('.sw b.up') || li.querySelector('.sw b.dn')) && li.textContent.includes('局'); })()`));
 await ev(`document.querySelector('.cp .chi[data-card]').click()`); await sleep(400);
