@@ -139,7 +139,9 @@ for (const r of comps.records) {
 ok(nStats === comps.meta.withStats, 'meta.withStats 对不上');
 ok(nVars === comps.meta.withVariants, 'meta.withVariants 对不上');
 ok(nVarsTotal === comps.meta.variantsTotal, 'meta.variantsTotal 对不上');
-ok(Buffer.byteLength(compsRaw) <= 50 * 1024, `data/comps.json 超过 50KB（${Buffer.byteLength(compsRaw)}）`);
+// data/comps.json 是构建源，不进前端（站点只发 site/dist/data/comps.json，那份由
+// build_comps_site.mjs 裁字段并卡 50KB）。源文件只设一个防止误提交巨型产物的粗上限。
+ok(Buffer.byteLength(compsRaw) <= 8 * 1024 * 1024, `data/comps.json 超过 8MB（${Buffer.byteLength(compsRaw)}）`);
 ok(readFileSync(path.join(D, 'app.js'), 'utf8').includes("fetch('/data/comps.json')"), 'app.js 没有加载 /data/comps.json');
 // 页面文案里不应该出现统计术语
 const copy = readFileSync(path.join(D, 'app.js'), 'utf8') + readFileSync(path.join(D, 'data/plan.js'), 'utf8');

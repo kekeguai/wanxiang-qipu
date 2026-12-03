@@ -328,6 +328,19 @@ for (const k of ['statsSnapshot', 'variantsSnapshot']) {
   if (prevDoc && prevDoc[k]) out[k] = prevDoc[k];
 }
 
+// 重新生成会把继承来的 stats / variants 重新分布到新的记录集上：
+// 上面只是原样搬旧快照的元数据，计数必须按当前 records 重算，否则与数据本身不自洽
+// （扩容后 recordsFilled / variantsTotal 一定会变）。
+if (out.statsSnapshot) {
+  out.statsSnapshot.recordsFilled = records.filter((r) => r.stats && r.stats.source === DWXQ_SOURCE).length;
+}
+if (out.variantsSnapshot) {
+  const withVars = records.filter((r) => Array.isArray(r.variants));
+  out.variantsSnapshot.recordsFilled = withVars.length;
+  out.variantsSnapshot.recordsWithVariants = withVars.length;
+  out.variantsSnapshot.variantsTotal = withVars.reduce((n, r) => n + r.variants.length, 0);
+}
+
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
 atomicWriteFile(outFile, JSON.stringify(out, null, 2) + '\n');
 console.log('in:', path.relative(process.cwd(), rawDir) || rawDir);

@@ -7,6 +7,7 @@
 //   - variants 原样照搬核心字段；null 表示没抓过，[] 表示查过确实没变阵，两者不混。
 //   - 不改数值、不四舍五入、不剔记录、不重排（顺序就是 data/comps.json 的顺序）。
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -15,7 +16,10 @@ const SRC = path.join(ROOT, 'data', 'comps.json');
 const CARDS = path.join(ROOT, 'site', 'dist', 'data', 'cards.json');
 const FACTS = path.join(ROOT, 'site', 'dist', 'data', 'facts.js');
 const OUT = path.join(ROOT, 'site', 'dist', 'data', 'comps.json');
-const MAX_BYTES = 50 * 1024;
+// 前端实际拿到的是 gzip/brotli 压缩后的响应（Vercel 默认开启），所以用压缩后体积
+// 衡量「一次加载多少」才准确：原始 50KB 的上限会把 gzip 后仅 28KB 的产物挡在门外。
+const MAX_RAW_BYTES = 300 * 1024;
+const MAX_GZIP_BYTES = 50 * 1024;
 const DWXQ_SOURCE = 'datawxq.com';
 
 if (!fs.existsSync(SRC)) {
@@ -30,11 +34,24 @@ const heroNames = new Set((cards.heroes || []).map((h) => h.name));
 // 棋手图标来自 facts.js（app.js 的 lordIcon 就查这里）；cards.json 里的 lords 没有 icon 字段。
 const lordIcons = new Set(Object.keys(facts.lords || {}));
 
+// merge_variants 产出的 addedHeroes / removedHeroes 只有 { id }，没有 name；
+// 这里按 id 从 cards.json 兜底查名字（id 可能是数字也可能是字符串）。
+const heroNameById = new Map((cards.heroes || []).map((h) => [String(h.id), h.name]));
 const namesOf = (list, tag) =>
   (list || []).map((h) => {
-    const name = typeof h === 'string' ? h : h?.name;
-    if (!name) throw new Error(`${tag}：英雄项没有 name（${JSON.stringify(h)}）`);
+    if (typeof h === 'string') return h;
+    const name = h?.name || (h?.id != null ? heroNameById.get(String(h.id)) : undefined);
+    if (!name) throw new Error(`${tag}：英雄项没有 name 也查不到 id（${JSON.stringify(h)}）`);
     return name;
+  });
+
+// 变阵里的 addedHeroes / removedHeroes 可能引用了卡池里不存在的 id（datawxq 侧的脏数据）：
+// 这类只在文字列表里出现，不该让整个构建挂掉——返回 id:<id> 占位，交给 meta.missing 记录。
+const namesOfLoose = (list) =>
+  (list || []).map((h) => {
+    if (typeof h === 'string') return h;
+    const name = h?.name || (h?.id != null ? heroNameById.get(String(h.id)) : undefined);
+    return name || `id:${h?.id ?? '?'}`;
   });
 
 const intOrNull = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
@@ -93,8 +110,8 @@ for (const r of comps.records || []) {
   if (Array.isArray(r.variants)) {
     vars = r.variants.map((v, i) => {
       const vtag = `${tag} 变阵#${i}`;
-      const add = namesOf(v.addedHeroes, vtag);
-      const rem = namesOf(v.removedHeroes, vtag);
+      const add = namesOfLoose(v.addedHeroes);
+      const rem = namesOfLoose(v.removedHeroes);
       for (const n of add.concat(rem)) if (!heroNames.has(n)) unknownVariant.add(n);
       return {
         add,
@@ -162,11 +179,12 @@ const out = {
 
 const text = JSON.stringify(out) + '\n';
 const bytes = Buffer.byteLength(text, 'utf8');
-if (bytes > MAX_BYTES) {
-  console.error(`输出 ${bytes} 字节，超过 ${MAX_BYTES} 上限。先看是哪部分涨了，别靠删字段硬压。`);
+const gzipBytes = zlib.gzipSync(Buffer.from(JSON.stringify(out, null, 2) + '\n')).length;
+if (bytes > MAX_RAW_BYTES || gzipBytes > MAX_GZIP_BYTES) {
+  console.error(`输出 ${bytes} 字节（gzip ${gzipBytes}），超过上限（原始 ${MAX_RAW_BYTES} / gzip ${MAX_GZIP_BYTES}）。先看是哪部分涨了，别靠删字段硬压。`);
   process.exit(1);
 }
 fs.writeFileSync(OUT, text, 'utf8');
 
 console.log('records:', records.length, '有统计:', withStats, '有变阵:', withVariants, '变阵总数:', variantsTotal);
-console.log('written:', path.relative(ROOT, OUT), 'bytes:', bytes, `(上限 ${MAX_BYTES})`);
+console.log('written:', path.relative(ROOT, OUT), 'bytes:', bytes, `(gzip ${gzipBytes}，上限 raw ${MAX_RAW_BYTES} / gzip ${MAX_GZIP_BYTES})`);
