@@ -21,13 +21,16 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium',
 ].filter(Boolean);
 
-const USAGE = 'usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 40]';
+const USAGE = 'usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 500] [--gap 2500] [--settle 1000] [--first-wait 15000]';
 const opts = {
   out: (() => {
     const ts = new Date().toISOString().replace(/[:.]/g, '').slice(0, 15);
     return path.join(ROOT, 'snapshots', 'probe-stats', `stats-${ts}.json`);
   })(),
-  maxPages: 40
+  maxPages: 500,
+  gap: 2500,        // 每轮滚动/点击后的等待（ms），拉大以降低风控命中
+  settle: 1000,     // 等待请求落定的轮询间隔（ms）
+  firstWait: 15000  // 页面首屏加载等待（ms）
 };
 {
   const argv = process.argv.slice(2);
@@ -47,6 +50,16 @@ const opts = {
         process.exit(2);
       }
       opts.maxPages = v;
+    } else if (a === '--gap' || a === '--settle' || a === '--first-wait') {
+      const v = argv[++i];
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) {
+        console.error(`${a} 需要非负毫秒数`);
+        process.exit(2);
+      }
+      if (a === '--gap') opts.gap = n;
+      else if (a === '--settle') opts.settle = n;
+      else opts.firstWait = n;
     } else if (a === '-h' || a === '--help') {
       console.log(USAGE);
       process.exit(0);
@@ -57,6 +70,10 @@ const opts = {
   }
 }
 const MAX_PAGES = Number(opts.maxPages);
+if (!Number.isInteger(MAX_PAGES) || MAX_PAGES < 1) {
+  console.error('--max-pages 必须是正整数');
+  process.exit(2);
+}
 
 const chrome = CHROME_CANDIDATES.find((p) => fs.existsSync(p));
 if (!chrome) {
@@ -70,6 +87,7 @@ const compsPath = path.join(ROOT, 'data', 'comps.json');
 const comps = JSON.parse(fs.readFileSync(compsPath, 'utf8'));
 const wanted = new Map(); // rosterKey -> 记录数
 for (const r of comps.records) {
+  if (r.isPreset) continue; // beginner 预置阵容不属于对局统计口径
   const k = rosterKey(r.heroList);
   wanted.set(k, (wanted.get(k) || 0) + 1);
 }
@@ -154,20 +172,20 @@ await send('Page.addScriptToEvaluateOnNewDocument', {
   source: `
 window.__wxqCap = [];
 window.__wxqPending = [];
+window.__wxqEpoch = 0;
 (() => {
   const orig = window.fetch;
   window.fetch = function (input, init) {
     const url = typeof input === 'string' ? input : (input && input.url);
     const p = orig.apply(this, arguments);
     if (url && url.includes('/wzwxq/lineups/search')) {
-      const capture = { state: 'pending' };
+      const capture = { state: 'pending', epoch: window.__wxqEpoch, body: String((init && init.body) || '') };
       window.__wxqPending.push(capture);
       p.then((res) => res.clone().text().then((text) => {
         let json = null;
         try { json = JSON.parse(text); } catch {}
         Object.assign(capture, {
           at: new Date().toISOString(),
-          body: String((init && init.body) || ''),
           status: res.status,
           text,
           json,
@@ -185,7 +203,7 @@ window.__wxqPending = [];
 });
 
 await send('Page.navigate', { url: 'https://www.datawxq.com/lineups' });
-await sleep(15000);
+await sleep(opts.firstWait);
 
 // 先判断网络可达性：代理/断网/DNS 失败时页面里也不会有 .el-select，
 // 不能误报成「页面结构变了」。
@@ -203,6 +221,15 @@ if (netFail) {
   process.exit(1);
 }
 
+// 隔离导航首屏请求：只采纳在此 epoch 发起、并由请求体证实 minimumCount=10 的请求。
+// Promise 回调可能晚于筛选切换才完成，因此每条 capture 都携带发起时 epoch。
+const captureEpoch = await ev(`(() => {
+  window.__wxqEpoch = (window.__wxqEpoch || 0) + 1;
+  window.__wxqCap = [];
+  window.__wxqPending = [];
+  return window.__wxqEpoch;
+})()`);
+
 // 页面把 minimumCount 固定在「最小 50 场」，会漏掉场次少的阵容。
 // 通过 UI 选「最小 10 场」——签名由页面自己算，我们只点选。
 const picked = await ev(`(() => {
@@ -218,9 +245,13 @@ const opt = await ev(`(() => {
   o.click();
   return 'clicked';
 })()`);
-await sleep(6000);
-console.log('minimumCount filter:', picked, opt);
-if (opt !== 'clicked') {
+await sleep(opts.settle);
+const selectedLabel = await ev(`(() => {
+  const sel = [...document.querySelectorAll('.el-select')].find((x) => /最小/.test(x.innerText));
+  return sel?.innerText || '';
+})()`);
+console.log('minimumCount filter:', picked, opt, 'selected:', selectedLabel);
+if (opt !== 'clicked' || !/最小\s*10\s*场/.test(String(selectedLabel))) {
   ws.close();
   killChrome();
   console.error('没能把最小场次降到 10，页面结构可能变了');
@@ -229,33 +260,64 @@ if (opt !== 'clicked') {
 
 const collect = async () =>
   JSON.parse(await ev('JSON.stringify({ caps: window.__wxqCap || [], pending: window.__wxqPending || [] })') || '{"caps":[],"pending":[]}');
-const capsFrom = (collected) => assertCaptureBatchComplete(collected);
+const queryOf = (capture) => {
+  try { return JSON.parse(capture.body || ''); } catch { return null; }
+};
+const isSelectedCapture = (capture) => capture?.epoch === captureEpoch && Number(queryOf(capture)?.minimumCount) === 10;
+const capsFrom = (collected) => {
+  const caps = (collected.caps || []).filter(isSelectedCapture);
+  const pending = (collected.pending || []).filter((capture) => capture?.epoch === captureEpoch);
+  assertCaptureBatchComplete({ caps, pending });
+  return caps;
+};
 
-// 页面切换筛选后会重新发请求；慢网络下 6s 内可能还有请求没落定。
-// 死等固定时长会把「还没回来」误判成「抓取不完整」，这里改成轮询等到落定（最多 30s）。
+// 页面切换筛选后会重新发请求；慢网络下请求可能尚未落定。
+// 轮询等待当前 epoch 的请求，最多 30s，绝不让筛选前 capture 混入此批。
 const collectSettled = async (label) => {
   let collected = null;
   for (let w = 0; w < 30; w++) {
     collected = await collect();
-    const waiting = (collected.pending || []).filter((r) => r.state === 'pending').length;
+    const waiting = (collected.pending || []).filter((r) => r.epoch === captureEpoch && r.state === 'pending').length;
     if (!waiting) break;
     if (w === 0 || w % 5 === 0) console.log(`  [${label}] 还有 ${waiting} 个请求未落定，继续等…`);
-    await sleep(1000);
+    await sleep(opts.settle);
   }
   return collected;
 };
 
-let caps = capsFrom(await collectSettled('首轮'));
+let caps = [];
+for (let wait = 0; wait < 30 && !caps.length; wait++) {
+  caps = capsFrom(await collectSettled('筛选查询'));
+  if (!caps.length) {
+    if (wait === 0 || wait % 5 === 0) console.log('等待 minimumCount=10 的新搜索请求…');
+    await sleep(opts.settle);
+  }
+}
 if (!caps.length) {
   ws.close();
   killChrome();
-  console.error('页面没有发出 /wzwxq/lineups/search 请求');
+  console.error('选择最小10场后未发出 minimumCount=10 的搜索请求；拒绝生成快照');
   process.exit(1);
 }
 
 const reject = (captures) => {
   const error = findRejectedCapture(captures);
   if (!error) return;
+  // 诊断：把被拒响应的原文落盘，便于区分「真风控」与「正则误报」。
+  // 只写快照目录下的 debug 文件，不写 data/，不改任何数据。
+  try {
+    const debugPath = path.join(ROOT, 'snapshots', 'probe-stats', 'rejected-' + new Date().toISOString().replace(/[:.]/g, '') + '.json');
+    fs.writeFileSync(debugPath, JSON.stringify({
+      at: new Date().toISOString(),
+      errorName: error?.name,
+      errorMessage: String(error?.message || ''),
+      matchedQuery: captures.map((c) => queryOf(c)),
+      responses: captures.map((c) => ({ status: c.status, text: String(c.text || '').slice(0, 4000) })),
+    }, null, 2));
+    console.error('已把被拒响应写入 ' + path.relative(ROOT, debugPath));
+  } catch (dumpError) {
+    console.error('写诊断文件失败：' + dumpError.message);
+  }
   ws.close();
   killChrome();
   throw error;
@@ -264,75 +326,82 @@ const reject = (captures) => {
 reject(caps);
 
 // 记下页面实际使用的查询参数（minimumCount 等），写进输出便于复核
-const actualQuery = (() => {
-  try {
-    return JSON.parse(caps[0].body);
-  } catch {
-    return null;
+const actualQuery = queryOf(caps[0]);
+if (!actualQuery || Number(actualQuery.minimumCount) !== 10 || Number(actualQuery.page) !== 1) {
+  ws.close();
+  killChrome();
+  console.error('筛选后的首个请求 body 必须明确是 minimumCount=10、page=1；拒绝使用默认参数');
+  process.exit(1);
+}
+const querySignature = (query) => JSON.stringify(Object.fromEntries(Object.entries(query || {}).filter(([k]) => k !== 'page')));
+const expectedQuerySignature = querySignature(actualQuery);
+const validateCaptures = (captures) => {
+  for (const capture of captures) {
+    const q = queryOf(capture);
+    const d = capture.json?.data;
+    if (!isSelectedCapture(capture) || !q || querySignature(q) !== expectedQuerySignature || !d ||
+        Number(d.page) !== Number(q.page) || !Array.isArray(d.lineups) ||
+        !Number.isInteger(Number(d.total)) || Number(d.total) < 0) {
+      throw new Error('筛选分页查询不一致或响应结构无效：' + JSON.stringify({ body: capture.body, page: d?.page, total: d?.total }));
+    }
   }
-})();
-
-// 滚动触发分页，直到拿全 total 或连续多轮没有新增。
-const seenPages = new Set();
-const readPages = () => {
-  const pages = [];
-  for (const c of caps) {
-    const d = c.json?.data;
-    if (!d) continue;
-    const key = `${d.page}`;
-    if (seenPages.has(key) && !d.lineups?.length) continue;
-    pages.push({ page: d.page, lineups: d.lineups || [], total: d.total, sampleCount: d.sampleCount, scope: d.statisticsScope });
-  }
-  return pages;
 };
 
+// 只合并当前筛选 epoch 的响应；每页请求参数和响应页码必须一一对应。
+const pageCaptures = new Map();
+const merged = new Map();
+let meta = {};
+const mergeCaptures = (captures) => {
+  validateCaptures(captures);
+  for (const capture of captures) {
+    const query = queryOf(capture);
+    const data = capture.json.data;
+    const page = Number(query.page);
+    if (!Number.isInteger(page) || page < 1) throw new Error('分页号无效：' + query.page);
+    if (!meta.total) meta = { groupingMode: data.groupingMode, statisticsScope: data.statisticsScope, sampleCount: data.sampleCount, total: Number(data.total) };
+    else if (Number(data.total) !== meta.total) throw new Error('分页 total 改变：' + data.total + ' != ' + meta.total);
+    pageCaptures.set(page, capture);
+    for (const lineup of data.lineups) {
+      if (!lineup || typeof lineup.rosterKey !== 'string' || !lineup.rosterKey) throw new Error('搜索结果阵容缺 rosterKey');
+      merged.set(lineup.rosterKey, lineup);
+    }
+  }
+};
+mergeCaptures(caps);
+const pageSize = Number(actualQuery.pageSize);
+if (!Number.isInteger(pageSize) || pageSize < 1) throw new Error('页面请求缺少有效 pageSize');
+const expectedPages = () => Math.ceil(Number(meta.total || 0) / pageSize);
+const missingPages = () => Array.from({ length: expectedPages() }, (_, i) => i + 1).filter((page) => !pageCaptures.has(page));
 let stableRounds = 0;
-let lastCount = 0;
-for (let i = 0; i < 60; i++) {
+let complete = !missingPages().length && merged.size === meta.total;
+for (let i = 1; i < MAX_PAGES && !complete; i++) {
   await ev(`(() => {
     const btn = [...document.querySelectorAll('button')].find((b) => /加载更多|继续下滑/.test(b.innerText));
     if (btn) { btn.scrollIntoView({ block: 'center' }); btn.click(); return 'btn'; }
     window.scrollTo(0, document.body.scrollHeight);
     return 'scroll';
   })()`);
-  await sleep(2500);
-  caps = capsFrom(await collectSettled(`round ${i + 1}`));
+  await sleep(opts.gap);
+  const before = pageCaptures.size;
+  caps = capsFrom(await collectSettled('page ' + (i + 1)));
   reject(caps);
-  const lineups = new Map();
-  for (const c of caps) for (const l of c.json?.data?.lineups || []) lineups.set(l.rosterKey, l);
-  const total = caps[0]?.json?.data?.total ?? null;
-  const pagesSeen = caps.length;
-  if (lineups.size === lastCount) stableRounds++;
-  else stableRounds = 0;
-  lastCount = lineups.size;
-  console.log(`round ${i + 1}: pages=${pagesSeen} lineups=${lineups.size}/${total ?? '?'} matches=${[...lineups.keys()].filter((k) => wanted.has(k)).length}/${wanted.size}`);
-  if (total !== null && lineups.size >= total) break;
-  if (pagesSeen >= MAX_PAGES) break;
+  mergeCaptures(caps);
+  if (pageCaptures.size === before) stableRounds++; else stableRounds = 0;
+  complete = missingPages().length === 0 && merged.size === meta.total;
+  console.log('round ' + (i + 1) + ': pages=' + pageCaptures.size + '/' + expectedPages() + ' lineups=' + merged.size + '/' + meta.total + ' matched=' + [...merged.keys()].filter((key) => wanted.has(key)).length + '/' + wanted.size);
   if (stableRounds >= 4) break;
 }
-
-const merged = new Map();
-let meta = {};
-for (const c of caps) {
-  const d = c.json?.data;
-  if (!d) continue;
-  meta = { groupingMode: d.groupingMode, statisticsScope: d.statisticsScope, sampleCount: d.sampleCount, total: d.total };
-  for (const l of d.lineups || []) merged.set(l.rosterKey, l);
-}
-
-const matched = [...merged.keys()].filter((k) => wanted.has(k));
-const coveredRecords = matched.reduce((n, k) => n + wanted.get(k), 0);
-
+if (!complete) throw new Error('统计分页不完整：lineups=' + merged.size + '/' + meta.total + ' pages=' + pageCaptures.size + '/' + expectedPages() + ' 缺页=' + missingPages().join(',') + ' maxPages=' + MAX_PAGES);
+const matched = [...merged.keys()].filter((key) => wanted.has(key));
+const missingKeys = [...wanted.keys()].filter((key) => !merged.has(key));
+const coveredRecords = matched.reduce((n, key) => n + wanted.get(key), 0);
+// 只包含 API 在 minimumCount=10 口径下实际返回的完整结果；未返回的 key 不伪造统计值。
 const payload = {
   source: 'datawxq.com',
   endpoint: 'https://api.datatft.com/wzwxq/lineups/search',
   fetchedAt: new Date().toISOString(),
-  query: actualQuery || {
-    groupingMode: 'rosterSimilarity', version: 'v261112', gameType: '2', time: 7,
-    operator: 'AND', advancedMode: false, filters: [], exclusions: [],
-    minimumCount: 10, sortBy: 'appearanceRate',
-  },
-  queryNote: '请求体由页面发出（最小场次经 UI 选到 10 场）；签名与请求体绑定且 nonce 一次性，无法在 Node 里改参数重发。',
+  query: actualQuery,
+  queryNote: '页面发出的请求体已验证 minimumCount=10；响应只合并该筛选批次。',
   ...meta,
   coverage: {
     compsRecords: comps.records.length,
@@ -340,16 +409,15 @@ const payload = {
     lineupsFetched: merged.size,
     rosterKeysMatched: matched.length,
     compsRecordsCovered: coveredRecords,
+    missingCompsKeys: missingKeys.length,
   },
   lineups: [...merged.values()],
 };
-
 fs.mkdirSync(path.dirname(opts.out), { recursive: true });
 fs.writeFileSync(opts.out, JSON.stringify(payload, null, 1) + '\n', 'utf8');
-
 ws.close();
 killChrome();
-
 console.log('out:', path.relative(ROOT, opts.out) || opts.out);
-console.log('lineups:', merged.size, 'rosterKeys matched:', `${matched.length}/${wanted.size}`, 'comps records covered:', `${coveredRecords}/${comps.records.length}`);
+console.log('minimumCount:', actualQuery.minimumCount, 'version:', actualQuery.version);
+console.log('lineups:', merged.size + '/' + meta.total, 'rosterKeys matched:', matched.length + '/' + wanted.size, 'records covered:', coveredRecords + '/' + comps.records.filter((r) => !r.isPreset).length);
 console.log('bytes:', fs.statSync(opts.out).size);
