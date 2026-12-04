@@ -2,6 +2,26 @@
 
 游戏版本：王者万象棋 S1 · 9/24。网站的每次发布都有发布号（`site/dist/release.json`），部署细节见 [docs/deployment.md](docs/deployment.md)。
 
+## v5.0.3 · 2026-12-04 · datawxq 统计与变阵刷新
+
+**数据流程**
+
+- 数据：`data/comps.json` 的 datawxq 统计刷新到 2026-12-04。抓取改用 `minimumCount=10`（不再停留在站点默认的 50），命中 32 套阵容、样本 346,516 场，带统计记录 111/496。
+- 数据：变阵同步刷新，覆盖记录从 66 增至 71，变阵总数 1,044 条；`variants.length > stats.variantCount` 的记录由 41 降至 11。
+- 修复：`merge_variants.mjs` 不再把服务端的 `addedHeroes`/`removedHeroes` 当作相对请求 rosterKey 的差集——datawxq 实际用的是另一套聚类锚点，二者常对不上。改为以响应里的 `heroes` 为事实、对当前基准重算差集，并校验 `lineupKey` 与英雄集合一致。新增 `scripts/lib/variant-roster.mjs` 承载该逻辑与回归测试。
+- 修复：`merge_stats.mjs` 新增 `--reset-variants` / `--reset-unmatched`，**默认关闭**。此前未命中的记录会被无条件清空，部分快照（只覆盖少数 rosterKey）会抹掉其余记录的历史统计与全部变阵。
+- 修复：合并后按实际记录重算 `variantsSnapshot` 的 `recordsFilled` / `recordsWithVariants` / `variantsTotal`，避免计数与数据不一致。
+
+**脚本与工具**
+
+- 新增：`fetch_stats.mjs` 支持 `--gap` / `--settle` / `--first-wait`，可把每轮节奏拉长到分钟级以降低风控命中。
+- 新增：`fetch_stats.mjs` 在 `findRejectedCapture` 命中时把响应原文落盘到 `snapshots/probe-stats/rejected-*.json`，便于区分真风控与正则误报。
+- 修复：统计抓取用 `window.__wxqEpoch` 隔离导航首屏请求，只采纳切换筛选后、且请求体明确 `minimumCount=10` 的响应；此前首屏的 `minimumCount=50` 会被当作本次查询参数与分页总数。
+
+**验证与部署**
+
+- 修复：`validate.mjs` 的变阵数量检查改为与实际重算的差集口径一致。
+- CI：新增 `.gitattributes` 行尾规则（`*.mjs`/`*.js`/`*.json`/`*.py`/`*.yml`/`*.md`/`*.css`/`*.html` 一律 `text eol=lf`），避免 Windows 上 `core.autocrlf=true` 造成整文件假 diff。
 ## v5.0.2 · 2026-12-02 · 卡池图片 fail-closed
 
 **数据流程**
