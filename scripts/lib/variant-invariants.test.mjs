@@ -1,4 +1,5 @@
 import { isAntiBotMessage, dedupeFailures, assembleOutput, InvariantError } from './variant-invariants.mjs';
+import { deriveVariantDiff, lineupKeyOf } from './variant-roster.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, condition, detail) => {
@@ -22,6 +23,14 @@ ok('antibot 42000', isAntiBotMessage('HTTP 42000'));
 ok('antibot 请求参数异常（恢复的旧模式）', isAntiBotMessage('请求参数异常'));
 ok('antibot 正常响应不误判', !isAntiBotMessage('{"variants":[]}'));
 ok('antibot 空串', !isAntiBotMessage(''));
+
+// 服务端 added/removed 可能相对聚类锚点；规范差异必须从 heroes 与当前 base 独立推导。
+const diff = deriveVariantDiff(['1101', '5241', '1861'], ['1101', '5241', '1201']);
+ok('变阵差异按当前 roster 集合规范化', JSON.stringify(diff) === JSON.stringify({ added: ['1201'], removed: ['1861'] }));
+ok('lineupKey 按人数和排序后的 ID 从英雄集合构造', lineupKeyOf(['5241', 1101, '1861']) === '3|1101|1861|5241');
+let duplicateDiffRejected = false;
+try { deriveVariantDiff(['1', '1'], ['1']); } catch { duplicateDiffRejected = true; }
+ok('规范差异拒绝重复 roster ID', duplicateDiffRejected);
 
 // 6 去重
 const ded = dedupeFailures([

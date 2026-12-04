@@ -11,6 +11,7 @@
 //     默认拒绝合并；加 --allow-partial 才放行，并在 variantsSnapshot 记 partial: true。
 import fs from 'node:fs';
 import path from 'node:path';
+import { deriveVariantDiff, lineupKeyOf } from './lib/variant-roster.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE = 'usage: node scripts/merge_variants.mjs [--in <json>] [--dry] [--allow-partial]';
@@ -101,30 +102,29 @@ const heroRef = (h) => {
   return out;
 };
 
-const pickVariant = (v, outerKey, baseIds, tag) => {
+const pickVariant = (v, outerKey, baseIds, baseHeroes, tag) => {
   const out = {};
   for (const k of VARIANT_KEYS) {
     if (!(k in v)) throw new Error(`${tag}：datawxq 返回缺字段 ${k}`);
     out[k] = v[k];
   }
   out.heroes = (v.heroes || []).map(heroRef);
-  out.addedHeroes = (v.addedHeroes || []).map(heroRef);
-  out.removedHeroes = (v.removedHeroes || []).map(heroRef);
-  if (!out.lineupKey) out.lineupKey = outerKey;
-  // 完整性：heroes 必须恰好等于「原阵容 − removedHeroes + addedHeroes」。
-  // 变阵可以多带一个英雄，也可以少带一个（实测 7→8、7→6 都有），所以不查人数不变，只查集合对得上。
-  const base = new Set(baseIds);
+  const rawAdded = (v.addedHeroes || []).map(heroRef);
+  const rawRemoved = (v.removedHeroes || []).map(heroRef);
   const ids = out.heroes.map((h) => h.id);
   if (!ids.length) throw new Error(`${tag}：heroes 是空的`);
   if (new Set(ids).size !== ids.length) throw new Error(`${tag}：heroes 有重复英雄`);
-  const added = new Set(out.addedHeroes.map((h) => h.id));
-  const removed = new Set(out.removedHeroes.map((h) => h.id));
-  for (const id of added) if (base.has(id)) throw new Error(`${tag}：addedHeroes 里的 ${id} 本来就在原阵容里`);
-  for (const id of removed) if (!base.has(id)) throw new Error(`${tag}：removedHeroes 里的 ${id} 不在原阵容里`);
-  for (const id of added) if (removed.has(id)) throw new Error(`${tag}：${id} 同时出现在 added 和 removed 里`);
-  const expect = new Set([...baseIds.filter((id) => !removed.has(id)), ...added]);
-  if (expect.size !== ids.length || !ids.every((id) => expect.has(id))) {
-    throw new Error(`${tag}：heroes 与 addedHeroes / removedHeroes 对不上`);
+  if (typeof out.lineupKey !== 'string' || !out.lineupKey) throw new Error(`${tag}：datawxq 未返回有效 lineupKey`);
+  if (lineupKeyOf(ids) !== out.lineupKey) throw new Error(`${tag}：lineupKey 与 heroes 集合不一致`);
+  // datawxq 的 added/removed 属于服务端聚类锚点，不是本次请求 rosterKey 的集合差。
+  // 保留 heroes/lineupKey 为事实，按当前展示基准重新计算规范化差异，不把 raw 差异错说成基于此阵容。
+  const diff = deriveVariantDiff(baseIds, ids);
+  const baseById = new Map(baseHeroes.map((hero) => [String(hero.id), hero]));
+  const heroById = new Map(out.heroes.map((hero) => [hero.id, hero]));
+  out.addedHeroes = diff.added.map((id) => ({ ...heroById.get(id) }));
+  out.removedHeroes = diff.removed.map((id) => heroRef(baseById.get(id)));
+  if (new Set(rawAdded.map((h) => h.id)).size !== rawAdded.length || new Set(rawRemoved.map((h) => h.id)).size !== rawRemoved.length) {
+    throw new Error(`${tag}：服务端原始 addedHeroes/removedHeroes 有重复 id`);
   }
   if (!isInt(out.count)) throw new Error(`${tag}：count 不是非负整数（${JSON.stringify(out.count)}）`);
   for (const k of ['appearanceRate', 'firstRate', 'top3Rate', 'similarity']) {
@@ -205,7 +205,7 @@ for (const r of comps.records) {
   const list = [];
   for (let i = 0; i < (it.variants || []).length; i++) {
     try {
-      list.push(pickVariant(it.variants[i], key, baseIds, `${key}#${i}`));
+      list.push(pickVariant(it.variants[i], key, baseIds, r.heroList || [], `${key}#${i}`));
     } catch (e) {
       errors.push(e.message);
     }
@@ -215,11 +215,9 @@ for (const r of comps.records) {
     console.error(`共 ${errors.length} 条校验失败，拒绝合并、不写文件`);
     process.exit(1);
   }
-  if (typeof r.stats?.variantCount === 'number' && list.length > r.stats.variantCount) {
-    throw new Error(`${key}：变阵 ${list.length} 条，超过 stats.variantCount=${r.stats.variantCount}`);
-  }
-  if (typeof r.stats?.variantCount === 'number' && list.length < r.stats.variantCount) {
-    console.warn(`${key}：变阵 ${list.length} 条 < stats.variantCount=${r.stats.variantCount}（站点变阵数减少，记入 report）`);
+  // stats.variantCount 与 detail.variants.length 是不同服务端口径；分别存储，不能互相充当边界。
+  if (typeof r.stats?.variantCount !== 'number' || !Number.isInteger(r.stats.variantCount) || r.stats.variantCount < 0) {
+    throw new Error(`${key}：stats.variantCount 不是非负整数`);
   }
   r.variants = list;
   recordsFilled++;
