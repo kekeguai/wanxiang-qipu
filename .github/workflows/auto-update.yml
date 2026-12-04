@@ -3,11 +3,11 @@ name: auto-update
 # 官方卡池更新后自动重建站点数据，开 PR 等人工审核，合并后 Vercel 重新部署。
 # 只跑官方无风控接口（scripts/build_data.py --fetch → game.gtimg.cn）。
 # datawxq 的统计/变阵抓取不在本工作流内：那边有 IP 风控，抓一次就可能封。
+# 2026-12-03 恢复 schedule，已加步骤级超时；若再次连续超时会改为手动。
 
 on:
-  # [paused 2026-11-23] schedule 暂停：官方源在 CI 反复超时，先改为仅手动触发
-  # schedule:
-    # - cron: '0 2 * * *' # UTC 02:00 = 北京时间 10:00
+  schedule:
+    - cron: '0 2 * * *' # UTC 02:00 = 北京时间 10:00
   workflow_dispatch:
 
 permissions:
@@ -55,6 +55,7 @@ jobs:
 
       # --fetch 把五个官方接口下到 research/raw-<今天>/，不读仓库里任何旧快照目录。
       - name: 抓官方卡池
+        timeout-minutes: 15
         run: python scripts/build_data.py --fetch
 
       # 卡图 PNG → webp、棋手立绘、图标 path，并把 cards.json 的 img/art 改写成 webp 路径。
