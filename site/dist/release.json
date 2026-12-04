@@ -1,5 +1,5 @@
 {
- "release": "20261204-115933",
+ "release": "20261205-004704",
  "files": {
   "app.css": "881174c0e12f6e55fcc4d6c0fdb309d3a6cbd4e91bc8860adfa40f63cbbbc01e",
   "app.js": "dd01a5e404976bd2539c7d0b5776389d2c56dcf372037b333073534c12456ff5",
@@ -807,7 +807,7 @@
   "assets/poster/537-1-bg.webp": "ba862844b4d9fb8ed2e3cc13012a1addcc6a8dd6500ec084a5fa1afa7d98f379",
   "data/art.json": "536da7c60a451673921800a390f264e6a7e5b10a61d3c65f8b4f2adeb9c5a393",
   "data/cards.json": "ade72df23e3256bfb682e8ebe9dd8033434a0562987c4224e620f9d96ad3b1a0",
-  "data/comps.json": "40adc91a638409c71f0feaff7f7fce33b334c4c79fd0621a9018309995331ba1",
+  "data/comps.json": "4d9e1c3378b275cc01512da55cacb149b4be0430448db6958df1f7947091a18d",
   "data/evidence.js": "d5d3f2180e5a938e372cb5b34c7611eca55de56aa4e1e179fddc10d2f6cafa00",
   "data/facts.js": "f88f9cc07419ad81e7ef6751877587951cfe94f54a0562e5a8fe1aa8cdbd81c1",
   "data/icons.js": "e2ae95b5f162b6c2152a9635f0d8df8d361b7c69bb6df24d0a8886ab38339077",
