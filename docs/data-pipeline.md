@@ -22,7 +22,7 @@ pip3 install -r requirements.txt     # Pillow、numpy、opencv-python、fonttool
 brew install potrace                 # 阵营 / 关键词图标矢量化（build_assets_v5.py）
 ```
 
-还需要 Node 22+ 和 Google Chrome（抓 datawxq 页面、测试、截图都通过 Chrome DevTools 协议，不装 Puppeteer）。Chrome 不在默认位置时设 `CHROME=<路径>`。
+还需要 Node 22+ 和 Google Chrome（抓 datawxq 页面、测试、截图都通过 Chrome DevTools 协议，不装 Puppeteer）。Chrome 不在默认位置时设 `CHROME=<路径>`；`fetch_stats.mjs` 与 `fetch_variants.mjs` 读的是 `CHROME_PATH`，两个变量都设上最省事。
 
 ## 1. 官方卡牌
 
