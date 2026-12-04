@@ -23,3 +23,13 @@ research/deep-s1-*/**          linguist-vendored
 research/v4/**                 linguist-vendored
 research/v2/**                 linguist-vendored
 site/legacy-*/**               linguist-vendored
+
+# 行尾统一：文本文件一律 LF（Windows 上 core.autocrlf=true 会转 CRLF，导致整文件假 diff）
+*.mjs   text eol=lf
+*.js    text eol=lf
+*.json  text eol=lf
+*.py    text eol=lf
+*.yml   text eol=lf
+*.md    text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
