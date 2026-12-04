@@ -7,7 +7,7 @@
 ### `scripts/fetch_stats.mjs`
 
 ```text
-usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 40]
+usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 500] [--gap 2500] [--settle 1000] [--first-wait 15000]
 ```
 
 ### `scripts/fetch_variants.mjs`
@@ -19,7 +19,7 @@ usage: node scripts/fetch_variants.mjs [--out <json>] [--keys-file <json>] [--ex
 ### `scripts/merge_stats.mjs`
 
 ```text
-usage: node scripts/merge_stats.mjs [--in <json>] [--dry] [--allow-partial] [--emit-pending]
+usage: node scripts/merge_stats.mjs [--in <json>] [--dry] [--allow-partial] [--emit-pending] [--reset-variants] [--reset-unmatched]
 ```
 
 ### `scripts/merge_variants.mjs`
@@ -40,6 +40,24 @@ usage: node scripts/merge_variants.mjs [--in <json>] [--dry] [--allow-partial]
 | merge_variants.mjs | 1 | 变阵覆盖不完整且未加 `--allow-partial`，或存在失败记录、结构校验不通过。 |
 
 四个脚本均支持 `--help`（退出 0）。`--allow-partial` 只放行覆盖不完整，不豁免结构校验。
+
+### 节流与诊断（`fetch_stats.mjs`）
+
+- `--gap`：每轮滚动/点击后的等待毫秒数（默认 2500）。抓取被风控反复拒绝时拉长到分钟级（例如 `--gap 120000`）再试。
+- `--settle`：等待请求落定的轮询间隔毫秒数（默认 1000）。
+- `--first-wait`：页面首屏加载等待毫秒数（默认 15000）。
+- 命中风控（`findRejectedCapture`）时会把响应原文写到 `snapshots/probe-stats/rejected-*.json`，用于区分真风控与正则误报；该文件不进仓库。
+
+### 破坏性开关（`merge_stats.mjs`）
+
+- `--reset-variants`：合并前清空**所有**记录的 `variants`。**仅在确认本次是全量刷新时使用。**
+- `--reset-unmatched`：把本次快照未命中的记录统计清空（`source` 置空、六个字段置 null）。**仅在确认本次是全量刷新时使用。**
+- 两者**默认关闭**。部分快照（只覆盖少数 rosterKey）下，开启它们会抹掉其余记录已有的统计与全部变阵。
+
+### 变阵差集口径（`merge_variants.mjs`）
+
+datawxq 返回的 `addedHeroes` / `removedHeroes` **不是相对请求 rosterKey 的差集**——服务端用了另一套聚类锚点，实测会出现「added 的英雄本来就在基准里」的情况。
+合并逻辑以响应里的 `heroes` 为事实，自己重算 `added = heroes − base`、`removed = base − heroes`，并校验 `lineupKey` 与英雄集合一致。`scripts/lib/variant-roster.mjs` 承载该逻辑与回归测试。
 
 ## 待抓清单的生成
 
