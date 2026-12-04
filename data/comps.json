@@ -62854,7 +62854,13 @@
         "pickRate": null,
         "difficulty": null,
         "equipRate": null,
-        "source": ""
+        "source": "datawxq.com",
+        "appearanceRate": 0.017,
+        "avgPlacement": 3.4744,
+        "firstRate": 0.1026,
+        "top3Rate": 0.5256,
+        "count": 1014,
+        "variantCount": 4
       },
       "statsNote": "官网阵容列表页不提供平均排名 / 选取率 / 难度 / 穿戴率，未推算。登场率 / 平均名次 / 登顶率 / 前三率 / 场次 / 变阵数来自 datawxq.com，匹配不到则留 null。heroList[].level 源数据恒为 1，不是真实等级。",
       "variants": null,
@@ -142174,7 +142180,13 @@
         "pickRate": null,
         "difficulty": null,
         "equipRate": null,
-        "source": ""
+        "source": "datawxq.com",
+        "appearanceRate": 0.017,
+        "avgPlacement": 3.4744,
+        "firstRate": 0.1026,
+        "top3Rate": 0.5256,
+        "count": 1014,
+        "variantCount": 4
       },
       "statsNote": "官网阵容列表页不提供平均排名 / 选取率 / 难度 / 穿戴率，未推算。登场率 / 平均名次 / 登顶率 / 前三率 / 场次 / 变阵数来自 datawxq.com，匹配不到则留 null。heroList[].level 源数据恒为 1，不是真实等级。",
       "variants": null,
@@ -145829,11 +145841,11 @@
   ],
   "statsSnapshot": {
     "source": "datawxq.com",
-    "fetchedAt": "2026-11-21T11:49:55.928Z",
+    "fetchedAt": "2026-12-04T03:38:49.801Z",
     "statisticsScope": "allPlayers",
-    "sampleCount": 107614,
-    "rosterKeysMatched": 15,
-    "recordsFilled": 109
+    "sampleCount": 358018,
+    "rosterKeysMatched": 16,
+    "recordsFilled": 111
   },
   "variantsSnapshot": {
     "source": "datawxq.com",

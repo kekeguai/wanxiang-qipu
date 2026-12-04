@@ -231,7 +231,21 @@ const collect = async () =>
   JSON.parse(await ev('JSON.stringify({ caps: window.__wxqCap || [], pending: window.__wxqPending || [] })') || '{"caps":[],"pending":[]}');
 const capsFrom = (collected) => assertCaptureBatchComplete(collected);
 
-let caps = capsFrom(await collect());
+// 页面切换筛选后会重新发请求；慢网络下 6s 内可能还有请求没落定。
+// 死等固定时长会把「还没回来」误判成「抓取不完整」，这里改成轮询等到落定（最多 30s）。
+const collectSettled = async (label) => {
+  let collected = null;
+  for (let w = 0; w < 30; w++) {
+    collected = await collect();
+    const waiting = (collected.pending || []).filter((r) => r.state === 'pending').length;
+    if (!waiting) break;
+    if (w === 0 || w % 5 === 0) console.log(`  [${label}] 还有 ${waiting} 个请求未落定，继续等…`);
+    await sleep(1000);
+  }
+  return collected;
+};
+
+let caps = capsFrom(await collectSettled('首轮'));
 if (!caps.length) {
   ws.close();
   killChrome();
@@ -282,7 +296,7 @@ for (let i = 0; i < 60; i++) {
     return 'scroll';
   })()`);
   await sleep(2500);
-  caps = capsFrom(await collect());
+  caps = capsFrom(await collectSettled(`round ${i + 1}`));
   reject(caps);
   const lineups = new Map();
   for (const c of caps) for (const l of c.json?.data?.lineups || []) lineups.set(l.rosterKey, l);
