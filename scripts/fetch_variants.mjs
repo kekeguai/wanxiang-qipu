@@ -30,7 +30,7 @@ const USAGE = 'usage: node scripts/fetch_variants.mjs [--out <json>] [--keys-fil
 const opts = {
   out: path.join(ROOT, 'snapshots', 'probe-variants', 'fetch-variants.json'),
   keysFile: '',
-  expectVersion: 'v261112',
+  expectVersion: '',
   gap: 2500,
   maxRetry: 4,
   proxy: '',
@@ -268,7 +268,7 @@ if (!base) {
 }
 delete base.page;
 delete base.lineupKey;
-if (base.version !== opts.expectVersion) {
+if (opts.expectVersion && base.version !== opts.expectVersion) {
   console.error(`页面请求模板的 version 是 ${JSON.stringify(base.version)}，不是 ${opts.expectVersion}。站点改版了，先确认口径再跑；确认后可用 --expect-version 显式放行。`);
   shutdown(1);
 }

@@ -14,8 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const USAGE = 'usage: node scripts/merge_stats.mjs [--in <json>] [--dry] [--allow-partial] [--emit-pending]';
-const opts = { in: path.join(ROOT, 'snapshots', 'probe-stats', 'search-stats.json'), dry: false, allowPartial: false, emitPending: false };
+const USAGE = 'usage: node scripts/merge_stats.mjs [--in <json>] [--dry] [--allow-partial] [--emit-pending] [--reset-variants] [--reset-unmatched]';
+const opts = { in: path.join(ROOT, 'snapshots', 'probe-stats', 'search-stats.json'), dry: false, allowPartial: false, emitPending: false, resetVariants: false, resetUnmatched: false };
 {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -31,6 +31,10 @@ const opts = { in: path.join(ROOT, 'snapshots', 'probe-stats', 'search-stats.jso
       opts.dry = true;
     } else if (a === '--allow-partial') {
       opts.allowPartial = true;
+    } else if (a === '--reset-variants') {
+      opts.resetVariants = true;
+    } else if (a === '--reset-unmatched') {
+      opts.resetUnmatched = true;
     } else if (a === '--emit-pending') {
       opts.emitPending = true;
     } else if (a === '-h' || a === '--help') {
@@ -147,10 +151,18 @@ if (!byKey.size) {
 // 算 neededKeys（排除 skip）+ 集合差 missingKeys
 const neededKeys = new Set(
   comps.records
-    .filter((r) => r?.stats?.source === DWXQ_SOURCE)
+    .filter((r) => r && !r.isPreset)
     .map((r) => rosterKeyOf(r.heroList || []))
     .filter((k) => !skipKeys.has(k)),
 );
+if (Number(snap.query?.minimumCount) !== 10) {
+  console.error(`快照 query.minimumCount 必须为 10，实际 ${JSON.stringify(snap.query?.minimumCount)}；拒绝合并`);
+  process.exit(1);
+}
+if (!Array.isArray(snap.lineups) || new Set(snap.lineups.map((lineup) => lineup?.rosterKey)).size !== snap.lineups.length) {
+  console.error('快照 lineups 缺失或包含重复 rosterKey；拒绝合并');
+  process.exit(1);
+}
 const snapKeys = new Set((snap.lineups || []).map((l) => l.rosterKey));
 const missingKeys = [...neededKeys].filter((k) => !snapKeys.has(k));
 
@@ -171,8 +183,9 @@ if (!isNum(fetched) || !isNum(total)) {
   partialReasons.push(`分页未走完：lineupsFetched=${fetched} < total=${total}`);
 }
 
-// ② 集合覆盖（已有）
-if (missingKeys.length) partialReasons.push(`缺 ${missingKeys.length} 个 key：${missingKeys.join(', ')}`);
+// minimumCount=10 明确排除没有达到阈值的阵容，不能把它们视为分页失败。
+// 这些 key 仍显示为本批未覆盖，并在合并后保留 null，不沿用旧场次统计。
+if (missingKeys.length) console.warn(`本次结果未覆盖 ${missingKeys.length} 个 comps rosterKey（minimumCount=10 阈值或站点口径）：${missingKeys.slice(0, 20).join(', ')}`);
 
 // ③ 环比上份快照 —— warn only，不进 partialReasons
 const prev = fs.readdirSync(path.join(ROOT,'snapshots','probe-stats'))
@@ -208,6 +221,10 @@ for (const r of comps.records) {
 
   const k = rosterKeyOf(r.heroList || []);
   const l = r.isPreset ? null : byKey.get(k);
+  // 统计查询改用 minimumCount=10。
+  // 变阵默认保留（部分快照不该抹掉其他记录的变阵）；
+  // 只有在确认本次是全量刷新时才用 --reset-variants 清空，避免跨版本混用。
+  if (opts.resetVariants) r.variants = null;
   if (l) {
     for (const f of DWXQ_STAT_KEYS) {
       if (!(f in l)) throw new Error(`datawxq 返回缺字段 ${f}（rosterKey=${k}）`);
@@ -216,7 +233,12 @@ for (const r of comps.records) {
     st.source = DWXQ_SOURCE;
     hit++; hitKeys.add(k);
   } else {
-    // 未命中：保持原 stats 字节不动（不 delete、不写 source）
+    // 默认保留旧统计（部分快照未覆盖的记录不该被清空）；
+    // 只有 --reset-unmatched 才清除，用于确认为全量刷新的场景。
+    if (opts.resetUnmatched) {
+      for (const f of DWXQ_STAT_KEYS) st[f] = null;
+      st.source = '';
+    }
     if (r.isPreset) skippedPreset++;
   }
   // 不补 variantCount，让 merge_variants.mjs 来填

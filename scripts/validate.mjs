@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deriveVariantDiff, lineupKeyOf } from './lib/variant-roster.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = process.argv[2] ? path.resolve(process.argv[2]) : path.join(ROOT, 'data');
@@ -412,8 +413,7 @@ if (!existsSync(D('comps.json'))) {
     if (Array.isArray(r?.variants)) {
       const baseIds = (r.heroList || []).map((h) => String(h.id));
       const base = new Set(baseIds);
-      chk(r.variants.length <= (st?.variantCount ?? 0),
-        `${tag}.variants：${r.variants.length} 条，超过 stats.variantCount ${st?.variantCount}`);
+      // stats.variantCount 与 detail.variants.length 属于不同服务端口径，不比较大小。
       if (r.variants.length) chk(hasDwxq, `${tag}：有 variants 时 stats.source 必须是 datawxq.com`);
       const VARIANT_KEYS = ['lineupKey', 'lineupCode', 'heroes', 'addedHeroes', 'removedHeroes',
         'count', 'appearanceRate', 'avgPlacement', 'firstRate', 'top3Rate', 'similarity'];
@@ -447,18 +447,18 @@ if (!existsSync(D('comps.json'))) {
             }
           }
         }
-        // 变阵 = 原阵容 − removedHeroes + addedHeroes。多带一个、少带一个都见过，所以不查人数不变。
+        // normalized diffs are recomputed from heroes against this record's base roster.
         const ids = (v.heroes || []).map((h) => String(h.id));
         chk(ids.length > 0, `${vt}.heroes 不能为空`);
         chk(new Set(ids).size === ids.length, `${vt}.heroes 有重复英雄`);
+        chk(v.lineupKey === lineupKeyOf(ids), `${vt}.lineupKey 与 heroes 集合不一致`);
+        const diff = deriveVariantDiff(baseIds, ids);
         const added = new Set((v.addedHeroes || []).map((h) => String(h.id)));
         const removed = new Set((v.removedHeroes || []).map((h) => String(h.id)));
-        for (const hid of added) chk(!base.has(hid), `${vt}：addedHeroes 里的 ${hid} 本来就在原阵容里`);
-        for (const hid of removed) chk(base.has(hid), `${vt}：removedHeroes 里的 ${hid} 不在原阵容里`);
-        for (const hid of added) chk(!removed.has(hid), `${vt}：${hid} 同时出现在 addedHeroes 和 removedHeroes`);
-        const expect = new Set([...baseIds.filter((h) => !removed.has(h)), ...added]);
-        chk(expect.size === ids.length && ids.every((h) => expect.has(h)),
-          `${vt}.heroes 与 addedHeroes / removedHeroes 对不上`);
+        chk(added.size === (v.addedHeroes || []).length && JSON.stringify([...added].sort()) === JSON.stringify(diff.added.slice().sort()),
+          `${vt}.addedHeroes 与当前基准/ heroes 差集不一致`);
+        chk(removed.size === (v.removedHeroes || []).length && JSON.stringify([...removed].sort()) === JSON.stringify(diff.removed.slice().sort()),
+          `${vt}.removedHeroes 与当前基准/ heroes 差集不一致`);
         chk(isInt(v.count) && v.count >= 0, `${vt}.count 必须是非负整数`);
         if (isInt(v.count) && isInt(st?.count)) chk(v.count <= st.count, `${vt}.count ${v.count} 大于本条阵容的 stats.count ${st.count}`);
         for (const k of ['appearanceRate', 'firstRate', 'top3Rate', 'similarity']) {
