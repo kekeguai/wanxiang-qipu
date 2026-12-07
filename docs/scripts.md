@@ -25,7 +25,7 @@ usage: node scripts/merge_stats.mjs [--in <json>] [--dry] [--allow-partial] [--e
 ### `scripts/merge_variants.mjs`
 
 ```text
-usage: node scripts/merge_variants.mjs [--in <json>] [--dry] [--allow-partial]
+usage: node scripts/merge_variants.mjs [--in <json>] [--dry] [--allow-partial] [--reset]
 ```
 
 ## 主要退出码
@@ -54,10 +54,36 @@ usage: node scripts/merge_variants.mjs [--in <json>] [--dry] [--allow-partial]
 - `--reset-unmatched`：把本次快照未命中的记录统计清空（`source` 置空、六个字段置 null）。**仅在确认本次是全量刷新时使用。**
 - 两者**默认关闭**。部分快照（只覆盖少数 rosterKey）下，开启它们会抹掉其余记录已有的统计与全部变阵。
 
+`merge_variants.mjs` 另有一个 `--reset`，**默认关闭**，语义相同：开启后先清空所有记录的 `variants`，本次快照没补上的保持 `null`。
+它和 `merge_stats.mjs --reset-variants` 作用相同，区别是 `merge_variants` 只处理**已有 datawxq 统计**的记录，所以全量刷新要先跑 `merge_stats` 再跑 `merge_variants`。
+
+### 全量刷新顺序
+
+统计与变阵是两次独立抓取，`fetchedAt` 通常不同；想让 `data/comps.json` 与抓取快照严格对应，按下面顺序跑，并在合并后重建站点、跑校验：
+
+```bash
+# 1) 统计：全量刷新，未命中的记录不留旧值
+node scripts/merge_stats.mjs --in snapshots/probe-stats/stats-<ts>.json --reset-unmatched
+
+# 2) 变阵：全量刷新，未补上的记录 variants 置 null
+node scripts/merge_variants.mjs --in snapshots/probe-variants/fetch-variants-<ts>.json --reset --allow-partial
+
+# 3) 重建站点数据与发布号，再校验
+node scripts/build_comps_site.mjs
+py -I -S scripts/make_release.py
+node scripts/validate.mjs && node scripts/verify-site.mjs
+```
+
+两个 `--reset*` 必须同时开：只开一个会让「统计有、变阵还留着上一次」或反之，`variantsSnapshot` 的计数就会和实际记录对不上。
+不开 `--reset-unmatched` 时，本次没命中的记录会保留上一次的统计，而 `statsSnapshot.fetchedAt` 已经被改成本次时间——这就是「旧数字挂新日期」，v5.0.4 修的就是这个。
+
 ### 变阵差集口径（`merge_variants.mjs`）
 
-datawxq 返回的 `addedHeroes` / `removedHeroes` **不是相对请求 rosterKey 的差集**——服务端用了另一套聚类锚点，实测会出现「added 的英雄本来就在基准里」的情况。
-合并逻辑以响应里的 `heroes` 为事实，自己重算 `added = heroes − base`、`removed = base − heroes`，并校验 `lineupKey` 与英雄集合一致。`scripts/lib/variant-roster.mjs` 承载该逻辑与回归测试。
+datawxq 返回的 `addedHeroes` / `removedHeroes` **多数时候**就是相对请求 rosterKey 的差集，但不能当作约定：服务端对少数阵容换了聚类锚点，会出现 `addedHeroes` 里的英雄本来就在基准里、`removedHeroes` 里的英雄本来就不在基准里、而 `lineupKey` 又恰好等于基准的情况。
+
+实测两份快照 581 条变阵里，547 条与「按请求 rosterKey 重算」完全一致，34 条不一致且全部集中在同一个 `rosterKey`。
+
+所以合并逻辑不采信这两个字段，而以响应里的 `heroes` 为事实，自己重算 `added = heroes − base`、`removed = base − heroes`，并校验 `lineupKey` 与英雄集合一致。`scripts/lib/variant-roster.mjs` 承载该逻辑与回归测试。
 
 ## 待抓清单的生成
 

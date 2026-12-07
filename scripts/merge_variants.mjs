@@ -14,8 +14,8 @@ import path from 'node:path';
 import { deriveVariantDiff, lineupKeyOf } from './lib/variant-roster.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const USAGE = 'usage: node scripts/merge_variants.mjs [--in <json>] [--dry] [--allow-partial]';
-const opts = { in: path.join(ROOT, 'snapshots', 'probe-variants', 'fetch-variants.json'), dry: false, allowPartial: false };
+const USAGE = 'usage: node scripts/merge_variants.mjs [--in <json>] [--dry] [--allow-partial] [--reset]';
+const opts = { in: path.join(ROOT, 'snapshots', 'probe-variants', 'fetch-variants.json'), dry: false, allowPartial: false, reset: false };
 {
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -31,6 +31,8 @@ const opts = { in: path.join(ROOT, 'snapshots', 'probe-variants', 'fetch-variant
       opts.dry = true;
     } else if (a === '--allow-partial') {
       opts.allowPartial = true;
+    } else if (a === '--reset') {
+      opts.reset = true;
     } else if (a === '-h' || a === '--help') {
       console.log(USAGE);
       process.exit(0);
@@ -188,6 +190,9 @@ let skippedStructurallyIncompatible = 0;
 const hitKeys = new Set();
 
 for (const r of comps.records) {
+  // 全量刷新：先清空所有变阵，本次没补上的保持 null。
+  // 默认为关，部分快照下开启会抹掉其他记录已有的变阵。
+  if (opts.reset) r.variants = null;
   if (r?.stats?.source !== DWXQ_SOURCE) {
     skippedNoStats++;
     continue;
@@ -230,7 +235,7 @@ for (const r of comps.records) {
 
 if (skippedStructurallyIncompatible) {
   const skippedKeyList = [...skipKeys.keys()].join(', ');
-  console.log(`跳过 ${skippedStructurallyIncompatible} 个结构不兼容 key：${skippedKeyList}`);
+  console.log(`跳过 ${skippedStructurallyIncompatible} 条记录（结构不兼容 key：${skippedKeyList}）`);
 }
 
 const withVariantsKeys = [...byKey.values()].filter((i) => (i.variants || []).length).length;
