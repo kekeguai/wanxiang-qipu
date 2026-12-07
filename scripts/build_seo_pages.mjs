@@ -89,5 +89,24 @@ const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n'
   + '</urlset>\n';
 writeFileSync(path.join(DIST, 'sitemap.xml'), sitemap, 'utf8');
 
+// 5) 同步 vercel.json 的 rewrites：显式列出每个路由，不用捕获组（$1 回填在静态部署上不保证可用）。
+//    未列到的路径不匹配任何 rewrite，落到 404.html，由 Vercel 返回 404。
+const vercelPath = path.join(ROOT, 'vercel.json');
+if (existsSync(vercelPath)) {
+  const vercel = JSON.parse(readFileSync(vercelPath, 'utf8'));
+  const rewrites = [
+    ...PAGES.map((x) => ({ source: x.path, destination: x.path + '/index.html' })),
+    ...ROUTES.flatMap((r) => [
+      { source: '/r/' + r.id, destination: '/r/' + r.id + '/index.html' },
+      { source: '/play/' + r.id, destination: '/play/' + r.id + '/index.html' },
+    ]),
+  ];
+  const next = JSON.stringify({ ...vercel, rewrites }, null, 2) + '\n';
+  if (readFileSync(vercelPath, 'utf8') !== next) {
+    writeFileSync(vercelPath, next, 'utf8');
+    console.log('vercel.json rewrites 同步为 ' + rewrites.length + ' 条');
+  }
+}
+
 console.log(`生成 ${written.length} 个静态页 + sitemap.xml（${urls.length} 个地址）`);
 for (const w of written) console.log('  ' + w);

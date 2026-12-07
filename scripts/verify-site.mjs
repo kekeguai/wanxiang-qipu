@@ -196,6 +196,17 @@ for (const x of seoPages) ok(locs.includes(x.url), `sitemap 缺 ${x.url}`);
 ok(locs.length === seoPages.length, `sitemap 地址数 ${locs.length} != 静态页 ${seoPages.length}`);
 ok(new Set(locs).size === locs.length, 'sitemap 有重复地址');
 ok(readFileSync(path.join(D, 'app.js'), 'utf8').includes("from './data/seo.js'"), 'app.js 没有从 data/seo.js 取 SEO 元数据');
+// 部署配置必须和生成的路由一致：每条路径都有 rewrite，目标文件存在，也没有指向不存在页面的多余规则。
+const vercel = JSON.parse(readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
+const rewriteMap = new Map((vercel.rewrites || []).map((x) => [x.source, x.destination]));
+for (const x of seoPages.slice(1)) {
+  const p2 = x.url.slice(SITE.length);
+  const dest = rewriteMap.get(p2);
+  ok(dest === p2 + '/index.html', `vercel.json 缺 ${p2} 的 rewrite（实际 ${dest}）`);
+  ok(dest && existsSync(path.join(D, dest.replace(/^\//, ''))), `rewrite 目标文件不存在：${dest}`);
+}
+const orphan = [...rewriteMap.keys()].filter((k) => !seoPages.some((x) => x.url === SITE + k));
+ok(orphan.length === 0, `vercel.json 有指向不存在页面的 rewrite：${orphan.join(', ')}`);
 
 console.log(fails.length ? fails.join('\n') : 'OK');
 console.log(`${ROUTES.length} 条路线 · ${Object.keys(BANS).length} 种禁用 · ${TRAPS.length} 个陷阱 · ${fails.length} 个问题`);

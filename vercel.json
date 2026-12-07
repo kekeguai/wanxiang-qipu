@@ -27,12 +27,84 @@
       "destination": "/rules/index.html"
     },
     {
-      "source": "/r/([^/]+)",
-      "destination": "/r/$1/index.html"
+      "source": "/r/lvbu",
+      "destination": "/r/lvbu/index.html"
     },
     {
-      "source": "/play/([^/]+)",
-      "destination": "/play/$1/index.html"
+      "source": "/play/lvbu",
+      "destination": "/play/lvbu/index.html"
+    },
+    {
+      "source": "/r/mulan",
+      "destination": "/r/mulan/index.html"
+    },
+    {
+      "source": "/play/mulan",
+      "destination": "/play/mulan/index.html"
+    },
+    {
+      "source": "/r/kaituan",
+      "destination": "/r/kaituan/index.html"
+    },
+    {
+      "source": "/play/kaituan",
+      "destination": "/play/kaituan/index.html"
+    },
+    {
+      "source": "/r/zhuge",
+      "destination": "/r/zhuge/index.html"
+    },
+    {
+      "source": "/play/zhuge",
+      "destination": "/play/zhuge/index.html"
+    },
+    {
+      "source": "/r/yuhuan",
+      "destination": "/r/yuhuan/index.html"
+    },
+    {
+      "source": "/play/yuhuan",
+      "destination": "/play/yuhuan/index.html"
+    },
+    {
+      "source": "/r/totem",
+      "destination": "/r/totem/index.html"
+    },
+    {
+      "source": "/play/totem",
+      "destination": "/play/totem/index.html"
+    },
+    {
+      "source": "/r/marco",
+      "destination": "/r/marco/index.html"
+    },
+    {
+      "source": "/play/marco",
+      "destination": "/play/marco/index.html"
+    },
+    {
+      "source": "/r/lixin",
+      "destination": "/r/lixin/index.html"
+    },
+    {
+      "source": "/play/lixin",
+      "destination": "/play/lixin/index.html"
+    },
+    {
+      "source": "/r/hanxin",
+      "destination": "/r/hanxin/index.html"
+    },
+    {
+      "source": "/play/hanxin",
+      "destination": "/play/hanxin/index.html"
+    },
+    {
+      "source": "/r/yingzheng",
+      "destination": "/r/yingzheng/index.html"
+    },
+    {
+      "source": "/play/yingzheng",
+      "destination": "/play/yingzheng/index.html"
     }
   ],
   "headers": [
