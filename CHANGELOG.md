@@ -2,15 +2,29 @@
 
 游戏版本：王者万象棋 S1 · 9/24。网站的每次发布都有发布号（`site/dist/release.json`），部署细节见 [docs/deployment.md](docs/deployment.md)。
 
+## v5.0.4 · 2026-12-07 · 统计与变阵口径对齐
+
+**数据流程**
+
+- 修复：清掉 18 条记录上残留的 2026-11-21 统计。这 18 条同属 `rosterKey = 7|1101|1121|1131|1201|1211|5231|5241`，2026-12-04 的两次抓取都没再单独列出它（`minimumCount=10` 下不足 10 场），但合并时没开 `--reset-unmatched`，旧值被保留，而 `statsSnapshot.fetchedAt` 写的是 12-04，等于「旧数字挂新日期」。带统计记录 111 → 93。
+- 修复：清掉 1 条记录（阿离伞猫无限轰炸）上残留的 3 条旧变阵，它的 `rosterKey` 已不在 2026-12-04 的变阵快照里。有变阵记录 71 → 70，变阵总数 1,044 → 1,041。
+- 修复：`merge_variants.mjs` 新增 `--reset`，**默认关闭**。全量刷新时先清空所有记录的 `variants`，本次没补上的保持 `null`；不开时部分快照会留下上一次的变阵。
+- 修复：`variantsSnapshot` 的 `recordsFilled` / `recordsWithVariants` / `variantsTotal` 与数据一致（70 / 70 / 1,041）。v5.0.3 合并时 `merge_variants.mjs` 写的就是 70 / 70 / 1,041，但它与实际数据对不上——`data/comps.json` 里另有 1 条残留记录带 3 条变阵，校验因此报计数不符；当时把三个计数手工改成 71 / 71 / 1,044 才通过，是错的。现在数据与计数一起回到 70 / 70 / 1,041。
+- 修复：`merge_variants.mjs` 的跳过日志把「条记录」写成「个 key」，容易误读成 22 个 key 被跳过（实际 `snapshots/probe-variants/known-skip-keys.json` 里是 4 个 key，22 是受影响的记录数）。
+
+**数据现状**
+
+- 496 条记录：93 条有 datawxq 统计（快照 2026-12-04，样本 346,516），70 条有变阵（1,041 条）。
+- 其余 403 条在站点 `minimumCount=10` 口径下没有返回样本，显示「暂无统计」，不估算。
+
 ## v5.0.3 · 2026-12-04 · datawxq 统计与变阵刷新
 
 **数据流程**
 
-- 数据：`data/comps.json` 的 datawxq 统计刷新到 2026-12-04。抓取改用 `minimumCount=10`（不再停留在站点默认的 50），命中 32 套阵容、样本 346,516 场，带统计记录 111/496。
-- 数据：变阵同步刷新，覆盖记录从 66 增至 71，变阵总数 1,044 条；`variants.length > stats.variantCount` 的记录由 41 降至 11。
-- 修复：`merge_variants.mjs` 不再把服务端的 `addedHeroes`/`removedHeroes` 当作相对请求 rosterKey 的差集——datawxq 实际用的是另一套聚类锚点，二者常对不上。改为以响应里的 `heroes` 为事实、对当前基准重算差集，并校验 `lineupKey` 与英雄集合一致。新增 `scripts/lib/variant-roster.mjs` 承载该逻辑与回归测试。
-- 修复：`merge_stats.mjs` 新增 `--reset-variants` / `--reset-unmatched`，**默认关闭**。此前未命中的记录会被无条件清空，部分快照（只覆盖少数 rosterKey）会抹掉其余记录的历史统计与全部变阵。
-- 修复：合并后按实际记录重算 `variantsSnapshot` 的 `recordsFilled` / `recordsWithVariants` / `variantsTotal`，避免计数与数据不一致。
+- 数据：`data/comps.json` 的 datawxq 统计刷新到 2026-12-04。抓取改用 `minimumCount=10`（不再停留在站点默认的 50），站点返回 33 套阵容、样本 346,516 场，其中 17 个 `rosterKey` 匹配到 93 条记录。
+- 数据：变阵同步刷新，覆盖记录从 66 增至 70，变阵总数 1,041 条；`variants.length > stats.variantCount` 的记录由 41 降至 10。
+- 修复：`merge_variants.mjs` 不再直接把服务端的 `addedHeroes`/`removedHeroes` 当作相对请求 rosterKey 的差集。这两份字段多数时候确实是差集（581 条变阵里 547 条相同），但服务端对少数阵容换了聚类锚点，会出现「added 的英雄本来就在基准里、`lineupKey` 又等于基准」的情况。改为以响应里的 `heroes` 为事实、对当前基准重算差集，并校验 `lineupKey` 与英雄集合一致。新增 `scripts/lib/variant-roster.mjs` 承载该逻辑与回归测试。
+- 修复：`merge_stats.mjs` 新增 `--reset-variants` / `--reset-unmatched`，**默认关闭**。全量刷新时开启，让本次没命中的记录不留旧值；部分快照下保持关闭，避免抹掉其他记录已有的统计与变阵。
 
 **脚本与工具**
 
@@ -20,7 +34,7 @@
 
 **验证与部署**
 
-- 修复：`validate.mjs` 的变阵数量检查改为与实际重算的差集口径一致。
+- 修复：`validate.mjs` 不再比较 `variants.length` 与 `stats.variantCount`——两者来自不同服务端口径，不能互相充当边界；改为校验每条变阵的 `lineupKey` 与 `heroes` 一致、`addedHeroes`/`removedHeroes` 等于按当前基准重算的差集。
 - CI：新增 `.gitattributes` 行尾规则（`*.mjs`/`*.js`/`*.json`/`*.py`/`*.yml`/`*.md`/`*.css`/`*.html` 一律 `text eol=lf`），避免 Windows 上 `core.autocrlf=true` 造成整文件假 diff。
 ## v5.0.2 · 2026-12-02 · 卡池图片 fail-closed
 
