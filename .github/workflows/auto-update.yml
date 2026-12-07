@@ -67,6 +67,8 @@ jobs:
 
       - name: 生成阵容页数据（comps.json）
         run: node scripts/build_comps_site.mjs
+      - name: 生成每路由静态页与 sitemap（SEO）
+        run: node scripts/build_seo_pages.mjs
 
       - name: 数据校验
         run: npm run validate

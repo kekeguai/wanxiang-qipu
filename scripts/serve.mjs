@@ -16,12 +16,12 @@ const TYPES = {
 createServer((req, res) => {
   let rel;
   try { rel = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end('bad request'); }
+  const isFile = (p) => p.startsWith(DIST) && existsSync(p) && statSync(p).isFile();
   let file = path.join(DIST, rel.endsWith('/') ? rel + 'index.html' : rel);
-  // 没有扩展名的路径都交给 index.html；静态文件找不到才 404
-  if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) {
-    if (path.extname(rel)) { res.writeHead(404); return res.end('not found'); }
-    file = path.join(DIST, 'index.html');
-  }
-  res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
+  let status = 200;
+  // 和 vercel.json / Caddyfile 一致：先找文件，再找 <path>/index.html，都没有就 404.html 配 404。
+  if (!isFile(file) && !path.extname(rel)) file = path.join(DIST, rel, 'index.html');
+  if (!isFile(file)) { file = path.join(DIST, '404.html'); status = 404; }
+  res.writeHead(status, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
   createReadStream(file).pipe(res);
 }).listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}/`));

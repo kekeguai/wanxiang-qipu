@@ -2,6 +2,30 @@
 
 游戏版本：王者万象棋 S1 · 9/24。网站的每次发布都有发布号（`site/dist/release.json`），部署细节见 [docs/deployment.md](docs/deployment.md)。
 
+## v5.0.5 · 2026-12-07 · 内页可收录（每路由独立静态页）
+
+**为什么要改**
+
+Search Console 报「备用网页（有适当的规范标记）」。原因是站点所有路径都回退到同一份 `index.html`，而它写死了 `<link rel="canonical" href="https://wxq.007.al/">`——`/comps`、`/routes`、`/r/<id>` 在 Google 首抓时等于集体声明「我是首页的备用页」，于是全被判成重复页不收录。`app.js` 的 `setSeo()` 运行时会改 canonical，但首抓不执行 JS。
+
+**数据流程**
+
+- 新增：`scripts/build_seo_pages.mjs` 为每个可索引地址生成独立静态页——5 个固定页、10 个路线详情 `/r/<id>`、10 个对局页 `/play/<id>`，外加 `404.html`；每份的 `title` / `description` / `canonical` / `og:*` / `twitter:*` 都是该地址自己的值。
+- 新增：`site/dist/data/seo.js` 作为标题与描述的唯一来源，`app.js` 运行时与生成脚本都读它，不再各写一份。
+- 修复：`/r/<id>` 原来与 `/routes` 共用同一组 title/description，10 个页面互相重复；改为按路线名生成（`<路线名>阵容怎么打`），`/play/<id>` 同理。
+- 修复：`sitemap.xml` 从 1 个地址扩到 26 个（首页 + 5 个固定页 + 10 个路线页 + 10 个对局页），不再只提交首页。
+
+**路由**
+
+- 修复：`vercel.json` 的 `rewrites` 改为按路由命中各自静态页；去掉「所有非静态路径都改写 `index.html`」的兜底。
+- 修复：`deploy/Caddyfile` 改用 `try_files {path} {path}/index.html`，未匹配的路径由 `handle_errors` 返回 `404.html`。
+- 修复：不存在的地址原来返回 **200**（soft 404，`/nonexistent-xyz` 也 200），现在返回 **404**；`404.html` 带 `noindex` 且不带 canonical。`scripts/serve.mjs` 与 `verify-ui.mjs` 的本地静态解析同步成这套规则。
+
+**验证与部署**
+
+- 新增：`verify-site.mjs` 逐页校验 canonical / `og:url` / title / description 与 `data/seo.js` 一致、title 不重复、sitemap 覆盖全部页面且无重复地址、`404.html` 必须 `noindex`。
+- CI：`auto-update.yml` 在 `build_comps_site.mjs` 之后增加生成静态页的步骤，保证 `release.json` 的摘要与文件一致。
+- 文档：`docs/deployment.md` 更新路由说明（并写明不要再用「全部改写 index.html」的做法）；`docs/scripts.md` 补该脚本一节，同时修正「定时触发已暂停」这条过时描述（12-04 已恢复）。
 ## v5.0.4 · 2026-12-07 · 统计与变阵口径对齐
 
 **数据流程**

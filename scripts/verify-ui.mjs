@@ -26,13 +26,13 @@ if (!BASE) {
   server = createServer((req, res) => {
     let rel; try { rel = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); res.end(); return; }
     const rel0 = rel.endsWith('/') ? rel + 'index.html' : rel;
+    const isFile = (p) => p.startsWith(DIST) && existsSync(p) && statSync(p).isFile();
     let file = path.join(DIST, rel0);
-    // History 路由：没有扩展名的路径交给 index.html（和 vercel.json 的 rewrite 一致）
-    if (!file.startsWith(DIST) || !existsSync(file) || !statSync(file).isFile()) {
-      if (path.extname(rel0)) { res.writeHead(404); res.end(); return; }
-      file = path.join(DIST, 'index.html');
-    }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    let status = 200;
+    // 和 vercel.json 的 rewrite 一致：先找文件，再找 <path>/index.html，都没有就 404.html
+    if (!isFile(file) && !path.extname(rel0)) file = path.join(DIST, rel0, 'index.html');
+    if (!isFile(file)) { file = path.join(DIST, '404.html'); status = 404; }
+    res.writeHead(status, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
     createReadStream(file).pipe(res);
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
