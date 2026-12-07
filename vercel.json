@@ -6,16 +6,53 @@
   "outputDirectory": "site/dist",
   "framework": null,
   "rewrites": [
-    { "source": "/((?!.*\\.[a-zA-Z0-9]+$).*)", "destination": "/index.html" }
+    {
+      "source": "/routes",
+      "destination": "/routes/index.html"
+    },
+    {
+      "source": "/lords",
+      "destination": "/lords/index.html"
+    },
+    {
+      "source": "/comps",
+      "destination": "/comps/index.html"
+    },
+    {
+      "source": "/cards",
+      "destination": "/cards/index.html"
+    },
+    {
+      "source": "/rules",
+      "destination": "/rules/index.html"
+    },
+    {
+      "source": "/r/([^/]+)",
+      "destination": "/r/$1/index.html"
+    },
+    {
+      "source": "/play/([^/]+)",
+      "destination": "/play/$1/index.html"
+    }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "X-Frame-Options", "value": "DENY" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        }
       ]
     }
-  ]
+  ],
+  "trailingSlash": false
 }

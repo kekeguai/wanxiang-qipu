@@ -4,6 +4,7 @@ import { STAGES, BANS, ROUTES, TRAPS, RULES } from './data/plan.js';
 import { FACTS } from './data/facts.js';
 import { ICONS } from './data/icons.js';
 import { Glass, composeAnswer, composeParade } from './glass.js';
+import { SITE, SEO, routeSeo, playSeo } from './data/seo.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -985,21 +986,9 @@ function render(o = {}) {
   if (o.step && !RM) $$('#pstage > *').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateX(18px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 35, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
 }
 
-// 每类页面的 title 和 description：搜索引擎抓这里，微信分享读 og:*
-const SITE = 'https://wxq.007.al';
-const SEO = {
-  home: ['王者万象棋攻略助手 - 万象棋谱', '王者万象棋 S1 对局助手：看本局禁用，选棋手和路线；对局里每个阶段该买什么、拍卖出多少、什么时候换。数据来自顶尖对局。'],
-  routes: ['王者万象棋强势阵容打法 - 万象棋谱', '十套成型路线的完整打法：主核、站位、天赋、每个阶段买什么、拍卖出价上限，以及打不成时改打哪套。'],
-  lords: ['王者万象棋全棋手技能与数据 - 万象棋谱', '官方卡池全部棋手：技能、适配路线、顶尖局平均名次，点开看该打什么、怎么用。'],
-  comps: ['王者万象棋全服胜率阵容库 - 万象棋谱', '官方社区阵容照录：棋手、站位、天赋、变阵和对局统计，一键复制阵容码，一键跳到对应打法。'],
-  cards: ['王者万象棋英雄装备天赋图鉴 - 万象棋谱', '英雄、装备、天赋、效果牌全图鉴：费用、面板、阵营，按名字或效果即时搜索。'],
-  rules: ['王者万象棋通用规则 - 万象棋谱', '不管打哪套都适用的对局规则，以及对局模式里会在对应阶段提醒的要点。'],
-  miss: ['没有这个页面 - 万象棋谱', '这个地址没有内容。回开局重新选。'],
-};
-
 function seoFor(a, b) {
-  if (a === 'r' || a === 'route') return SEO.routes;
-  if (a === 'play') return R[b] ? [`${R[b].name}对局怎么打 - 万象棋谱`, `${R[b].name}每一步买什么、拍卖出多少、什么时候换，按阶段走一遍。`] : SEO.routes;
+  if (a === 'r' || a === 'route') return R[b] ? routeSeo(R[b].name) : SEO.routes;
+  if (a === 'play') return R[b] ? playSeo(R[b].name) : SEO.routes;
   if (!a) return SEO.home;
   return SEO[a] || SEO.miss;
 }

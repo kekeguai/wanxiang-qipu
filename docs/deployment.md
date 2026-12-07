@@ -8,7 +8,7 @@
 - 目录：`/opt/wanxiang/releases/<发布号>`，`/opt/wanxiang/current` 是指向当前版本的软链接
 - 容器：`wanxiang-guide`，用服务器上已有的 `caddy:2.10-alpine` 镜像，配置见 `deploy/Caddyfile`
 - 网关：只新增 `/config/sites-enabled/wanxiang.caddy`（`deploy/wanxiang.caddy`），其余片段不动
-- History 路由：`deploy/Caddyfile` 里把非静态文件路径改写到 `index.html`（`@page not path /assets/* /data/* /fonts/* /app.css /app.js /glass.js /robots.txt /sitemap.xml`），深链接刷新不会 404；新增静态文件时要把路径加进这条排除表
+- 路由：每个可索引地址都有自己的静态页（`/comps/index.html`、`/r/<id>/index.html` 等，由 `scripts/build_seo_pages.mjs` 生成），`deploy/Caddyfile` 用 `try_files {path} {path}/index.html` 命中；都对不上就由 `handle_errors` 返回 `404.html`（状态码 404）。**不要再把所有未知路径都改写到 `index.html`**——那会让每个内页的 canonical 都指向首页，Google 会把它们全判成「备用网页」而不收录。Vercel 侧对应 `vercel.json` 的 `rewrites`。
 - 域名用 sslip.io 按 IP 解析；HTTPS 证书由现有网关自动管理
 
 ## 更新（常规流程）

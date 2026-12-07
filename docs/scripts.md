@@ -105,8 +105,29 @@ datawxq 返回的 `addedHeroes` / `removedHeroes` **多数时候**就是相对�
 `known-skip-keys.json` 是永久跳过表，`keys` 数组的条目含 `rosterKey` 和 `reason`。
 当前原因包括 `parent-roster-mismatch` 和 `over-caliber`。延期与暂停的 key 见 `variants-backlog-*.json`。
 
+## 每路由静态页（`scripts/build_seo_pages.mjs`）
+
+```text
+usage: node scripts/build_seo_pages.mjs
+```
+
+站点是 SPA，但**每个可索引地址都要有自己的静态 HTML**。脚本按 `site/dist/data/seo.js` 生成 <code>&lt;route&gt;/index.html</code>：
+
+- 五个固定页：`/routes`、`/lords`、`/comps`、`/cards`、`/rules`
+- 十条路线详情 `/r/<id>` 与对局页 `/play/<id>`，id 与文案都来自 `data/plan.js`
+- `404.html`（`noindex`、不带 canonical）
+- `sitemap.xml`（只列规范地址）
+
+每份 HTML 的 `<title>`、`description`、`canonical`、`og:*`、`twitter:*` 都替换成该地址自己的值。
+
+**为什么必须这样**：所有路径共用一份 `index.html` 时，它里面的 `canonical` 指向首页，内页等于集体声明「我是首页的备用页」。Google 首抓不执行 JS，看到的就是这个，于是把内页全判成「备用网页（有适当的规范标记）」而不收录——这正是 Search Console 那条提示的来源。`app.js` 运行时的 `setSeo()` 改不动首抓结果。
+
+**改文案要改哪里**：`site/dist/data/seo.js`。`app.js` 运行时与这个脚本都读它，不要各写一份。
+
+**门禁**：`verify-site.mjs` 会逐页检查 canonical / og:url / title / description 与 `seo.js` 一致、title 不重复、sitemap 覆盖全部页面且无重复、`404.html` 必须 `noindex` 且不带 canonical。
+
 ## CI
 
 - `.github/workflows/verify.yml`：PR、推送 `main` 和手动触发。Linux job 运行 `validate.mjs`、站点与 UI 校验、
   copilot 回放、README 一致性检查和变阵不变量回归（26 项）。本地可运行 `npm run test:invariants`。
-- `.github/workflows/auto-update.yml`：定时触发已暂停，只保留 `workflow_dispatch`。CI 中官方源反复超时，根因待日志定位。
+- `.github/workflows/auto-update.yml`：定时触发（`0 2 * * *` UTC，北京时间 10:00）与 `workflow_dispatch` 都启用；步骤级超时。只跑官方无风控接口，开 PR 等人工审核。
