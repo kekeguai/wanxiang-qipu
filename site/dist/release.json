@@ -1,5 +1,5 @@
 {
- "release": "20261207-132736",
+ "release": "20261207-105154",
  "files": {
   "404.html": "9b1fc85f9dca87ae8656d37fa2bc6554c15393856d9240b09700328de7caf6d6",
   "app.css": "881174c0e12f6e55fcc4d6c0fdb309d3a6cbd4e91bc8860adfa40f63cbbbc01e",
@@ -811,10 +811,10 @@
   "cards/index.html": "f890ce13e0ce7e96b7e246eabf5d9de55c98c61631e5b86b2d5f29f29a2b174c",
   "comps/index.html": "0f72d74af6445da54b441a6e65ea8516b29e259ebe0f9a63271fffb730a3e442",
   "data/art.json": "536da7c60a451673921800a390f264e6a7e5b10a61d3c65f8b4f2adeb9c5a393",
-  "data/cards.json": "2a9dc2b065a0717e83ba1ac4e324b1d8f490b8297438dfea92671ff528f67c86",
+  "data/cards.json": "54efbd263ebffe36b0d3297cfc75536b6da2d247762e624c314664ab56c23968",
   "data/comps.json": "d41c6b2871c1b1d6ebffe49bd7cfad06f9e83aa22fc79c876cf67cd8617c1e0c",
   "data/evidence.js": "d5d3f2180e5a938e372cb5b34c7611eca55de56aa4e1e179fddc10d2f6cafa00",
-  "data/facts.js": "3a7537519163dd744044c8a12ba92de46b4b4217115d66408ac4e84103a8c7ae",
+  "data/facts.js": "159cf0b85c3f9d42cef78a02262afbd021a030010b66df0586f92e10c656f2ad",
   "data/icons.js": "e2ae95b5f162b6c2152a9635f0d8df8d361b7c69bb6df24d0a8886ab38339077",
   "data/lords.json": "2b87fa3ee206e4f7739c175e3388cabfe467854194d35e4c8610cf8c79587571",
   "data/meta.js": "efe83d1f129363255341097da560d5e17ba40b7a727ef9c5aa5cc960c91d44e2",
