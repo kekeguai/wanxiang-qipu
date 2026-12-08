@@ -19,10 +19,27 @@ const DIST = path.join(ROOT, 'site', 'dist');
 const load = (p) => import(pathToFileURL(p).href);
 const { SITE, SEO, PAGES, routeSeo, playSeo } = await load(path.join(DIST, 'data', 'seo.js'));
 const { ROUTES } = await load(path.join(DIST, 'data', 'plan.js'));
+const comps = JSON.parse(readFileSync(path.join(DIST, 'data', 'comps.json'), 'utf8'));
+const cards = JSON.parse(readFileSync(path.join(DIST, 'data', 'cards.json'), 'utf8'));
+const statsDate = String(comps.meta?.statsFetchedAt || '').slice(0, 10);
+const cardSnapshot = String(cards.meta?.snapshot || '');
+const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
+if (!/^\d{4}-\d{2}-\d{2}$/.test(statsDate) || !cardsDate) {
+  console.error('数据元数据缺少有效更新日期');
+  process.exit(1);
+}
+const updateText = `更新于 统计 ${statsDate} · 卡池 ${cardsDate}`;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const template = readFileSync(path.join(DIST, 'index.html'), 'utf8');
+let template = readFileSync(path.join(DIST, 'index.html'), 'utf8');
+const footerDate = /更新于 [^<]*/;
+if (!footerDate.test(template)) {
+  console.error('index.html 缺少页脚更新日期');
+  process.exit(1);
+}
+template = template.replace(footerDate, updateText);
+writeFileSync(path.join(DIST, 'index.html'), template, 'utf8');
 
 // 模板里必须是首页自指的 canonical，否则说明有人在 index.html 里写错了。
 if (!template.includes('<link rel="canonical" href="' + SITE + '/">')) {

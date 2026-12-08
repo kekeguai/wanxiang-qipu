@@ -163,6 +163,17 @@ const headOf = (relPath) => {
     noindex: t.includes('<meta name="robots" content="noindex">'),
   };
 };
+const statsDate = String(comps.meta?.statsFetchedAt || '').slice(0, 10);
+const cardSnapshot = String(cards.meta?.snapshot || '');
+const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
+const expectedFooter = `更新于 统计 ${statsDate} · 卡池 ${cardsDate}`;
+const footerPages = ['index.html', ...PAGES.map((x) => x.path.slice(1) + '/index.html'), ...ROUTES.flatMap((r) => ['r/' + r.id + '/index.html', 'play/' + r.id + '/index.html'])];
+for (const rel of footerPages) {
+  const t = readFileSync(path.join(D, rel), 'utf8');
+  ok(t.includes(expectedFooter), `${rel} 页脚日期不等于数据日期`);
+  ok(!/更新于 2026-11-19/.test(t), `${rel} 仍含旧页脚日期`);
+}
+
 const seoPages = [
   { rel: 'index.html', url: SITE + '/', meta: SEO.home },
   ...PAGES.map((x) => ({ rel: x.path.slice(1) + '/index.html', url: SITE + x.path, meta: SEO[x.key] })),
