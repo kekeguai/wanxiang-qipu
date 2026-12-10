@@ -5,6 +5,7 @@ import { FACTS } from './data/facts.js';
 import { ICONS } from './data/icons.js';
 import { Glass, composeAnswer, composeParade } from './glass.js';
 import { SITE, SEO, routeSeo, playSeo } from './data/seo.js';
+import { s2PopularLineups, popularRate } from './data/s2-popular.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -29,25 +30,6 @@ const store = {
 // 棋手主色（取自官方棋手背景图）
 const LC = { 乔汐: '#c43033', 姜导: '#8c7b6a', 嬴律: '#bb5851', 孙小宾: '#2f63d6', 小妲己: '#d9a53c', 常小娥: '#d13b76', 庄小鱼: '#3863c7', 弈星: '#4f5a9a', 明先生: '#d7393f', 昭君: '#3a74e8', 玉环: '#3aa3a0', 班叔: '#8a9a5b', 瑶妹: '#c865a0', 白歌: '#b08a60', 镜: '#8e96b8', 闹闹: '#5068bc', 阿离: '#d9b43c', 香香: '#e07a3a', 马可: '#d0433a' };
 const LORD_TRAP = { 白歌: 'wukong', 常小娥: 'lukong', 阿离: 'shouyue', 闹闹: 'rilou', 镜: 'jingpig' };
-
-// 第 6 个陷阱没有对应的 META.families；meta.js 是生成文件，不手改，所以在渲染层追加。
-const TRAP_EXTRA = [{
-  id: 'yuhuan-sihaijing', lord: '玉环', name: '玉环日落海司空震',
-  comp: ['莱西奥', '司空震', '海诺', '姜子牙', '姬小满', '亚瑟'],
-  uses: 855358,
-  why: '旧阵容的后排缺少保护，也没有钟馗钩人。',
-  fix: '按现在的玉环路线组队，不要照搬含旧姜子牙的阵容。',
-  to: 'yuhuan',
-}];
-const TRAPS_ALL = [...TRAPS, ...TRAP_EXTRA];
-
-// 社区导入量极大、但 datawxq 没有匹配样本的阵容。只报导入量，不判断强弱。
-const HOT_NO_STATS = [
-  { name: '瑶妹牺牲李信（盾山版）', uses: 4520000 },
-  { name: '牺牲流李信', uses: 3100000 },
-  { name: '三分999级吕布', uses: 2740000 },
-  { name: '嫦娥养艾琳', uses: 2730000 },
-];
 
 // ---------- 小部件 ----------
 const I = {
@@ -183,10 +165,7 @@ function homePage(q) {
     ${routeGroups()}
   </section>
 
-  <section class="wrap sec rv">
-    <div class="hdr"><div><h2 class="d">旧版热门阵容回顾</h2><p>这些是旧卡池里的社区阵容和对局记录，不作新版强弱判断。</p></div></div>
-    ${trapBlocks()}
-  </section>
+  ${s2PopularSection(true)}
 
   <section class="wrap sec rv">
     <div class="hdr"><div><h2 class="d">几条通用规则</h2><p>不管打哪套都适用。</p></div><a class="btn sm" href="/rules">全部规则</a></div>
@@ -214,35 +193,21 @@ function jac(a, b) {
   return { hit, j: hit / (A.size + B.size - hit) };
 }
 
-// 从阵容页数据里按英雄集合找同一套；多个阵容码共用一套英雄时，取场次最多的统计。
-function trapStat(heroes) {
-  let best = null;
-  for (const r of COMPS.records || []) {
-    if (!r.st) continue;
-    const x = jac(heroes, r.heroes);
-    if (x.j < 0.86) continue;
-    if (!best || x.j > best.j || (x.j === best.j && r.st.n > best.st.n)) best = { j: x.j, st: r.st };
-  }
-  return best?.st || null;
-}
-
-function trapRow(t) {
-  const d = FACTS.traps.find((x) => x.id === t.id);
-  const st = trapStat(t.comp);
-  return `<div class="trap">
-    <div class="uses">${wan(t.uses ?? d?.uses ?? 0)}<small>次导入游戏</small></div>
-    <div><h3>${esc(t.name)}</h3><p>${esc(t.why)}${d?.lordAvg ? `${esc(d.lord)}的全部对局平均第 ${d.lordAvg.toFixed(1)} 名。` : ''}</p><p>${esc(t.fix)}${t.to ? ` <a href="/r/${esc(t.to)}">${esc(R[t.to].name)} →</a>` : ''}</p></div>
-    <div class="rm">${st ? ruler(st.m, { sm: true, dp: 2, label: `名 · 实测 ${st.n.toLocaleString()} 局` }) : '<span class="src">暂无统计</span>'}</div>
-  </div>`;
-}
-
-function trapBlocks() {
-  return `<div class="traps">${TRAPS_ALL.map(trapRow).join('')}</div>
-  <div class="hotnos">
-    <h3 class="d">🔥 热门高导入 · 暂无统计</h3>
-    <p>这些阵容社区使用量极大，但在我们的数据源中暂缺匹配样本，无法判定强弱，请谨慎参考。</p>
-    <ul class="hnlist">${HOT_NO_STATS.map((x) => `<li><b>${esc(x.name)}</b><span>${wan(x.uses)}导入</span></li>`).join('')}</ul>
-  </div>`;
+function s2PopularSection(revealOnScroll = false) {
+  const rows = s2PopularLineups(COMPS);
+  const m = COMPS.currentSeason?.meta;
+  const note = rows.length
+    ? `万象大赛 · 近 ${esc(m.windowDays)} 天 · 全服 · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}。从 ${esc(m.matchedCount)} 套已核对的阵容中按登场率列出前 ${esc(rows.length)} 套，不代表全榜。`
+    : '暂无已核对的 S2 样本。';
+  return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="s2-popular">
+    <div class="hdr"><div><h2 class="d">S2 热门阵容回顾</h2><p>${note}</p></div><a class="btn sm" href="/comps">查看阵容与变阵</a></div>
+    ${rows.length ? `<ol class="cprs">${rows.map((r, i) => `<li class="cpr" data-roster-key="${esc(r.rosterKey)}">
+      <span class="rank">${esc(i + 1)}</span>
+      <div class="cprn"><b class="d" title="${esc(r.name)}">${esc(r.name)}</b><span class="src">${esc(r.heroes.join('、'))}</span></div>
+      ${ruler(r.st.m, { sm: true, dp: 2 })}
+      <div class="cprst"><span>登场率<b>${esc(popularRate(r.st.a))}</b></span><span class="cprg">${esc(r.st.n.toLocaleString())} 局</span></div>
+    </li>`).join('')}</ol>` : ''}
+  </section>`;
 }
 
 function ruleCard(x) { return `<div class="rule"><h3>${esc(x.title)}</h3><p>${esc(x.body)}</p></div>`; }
@@ -348,10 +313,7 @@ function routesPage() {
     <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>打法按当前卡面更新。名次是旧卡池中选了该棋手的全部对局，打成的、没打成的都算。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
     ${routeGroups()}
   </section>
-  <section class="wrap sec">
-    <div class="hdr"><div><h2 class="d">旧版热门阵容回顾</h2><p>这些是旧卡池里的社区阵容和对局记录，不作新版强弱判断。</p></div></div>
-    ${trapBlocks()}
-  </section>`;
+  ${s2PopularSection()}`;
 }
 
 // ---------- 棋盘 ----------
@@ -900,10 +862,7 @@ function rulesPage() {
     <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">通用规则</h2><p>不管打哪套都适用。对局模式里会在对应阶段提醒。</p></div></div>
     <div class="rules">${RULES.map(ruleCard).join('')}</div>
   </section>
-  <section class="wrap sec">
-    <div class="hdr"><div><h2 class="d">旧版热门阵容回顾</h2></div></div>
-    ${trapBlocks()}
-  </section>`;
+  ${s2PopularSection()}`;
 }
 
 function notFound() { return `<section class="wrap sec"><h2 class="d">没有这个页面</h2><p><a class="btn" href="/">回到开局</a></p></section>`; }

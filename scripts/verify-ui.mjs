@@ -116,6 +116,27 @@ check('阵容：百分比 0.999 四舍五入到 100%', cpPct(0.999) === '100%', 
 check('阵容：百分比 1 写 100%', cpPct(1) === '100%', cpPct(1));
 check('阵容：百分比不足 1% 保留一位小数', cpPct(0.004) === '0.4%', cpPct(0.004));
 
+// 从生成数据独立计算期望顺序，而不是复用待测的前端选择器。
+const s2Recap = compsData.currentSeason;
+const s2RecapExpected = s2Recap?.meta?.season === 'S2' && s2Recap.meta.statsScope === 'allPlayers' ? [...s2Recap.records]
+  .sort((a, b) => b.st.a - a.st.a || b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en')).slice(0, 6)
+  .map((r) => ({ key: r.rosterKey, name: r.name, heroes: r.heroes.join('、'), rate: (r.st.a * 100).toFixed(2) + '%', avg: r.st.m.toFixed(2), n: r.st.n })) : [];
+async function checkS2Recap(page) {
+  check(`${page}：热门回顾只用 S2 全服样本，按登场率排列`, await ev(`(() => {
+    const expected = ${JSON.stringify(s2RecapExpected)};
+    const section = document.querySelector('#s2-popular');
+    if (section?.querySelector('h2')?.textContent !== 'S2 热门阵容回顾' || section.querySelector('.hdr a')?.getAttribute('href') !== '/comps' || document.body.textContent.includes('旧版热门阵容回顾')) return false;
+    const note = section.querySelector('.hdr p').textContent;
+    const rows = [...section.querySelectorAll('.cpr')];
+    if (!expected.length) return !rows.length && note.includes('暂无已核对的 S2 样本');
+    const meta = ${JSON.stringify(s2Recap?.meta ?? null)};
+    return rows.length === expected.length && note.includes('近 ' + meta.windowDays + ' 天') && note.includes('全服') && note.includes(meta.statsFetchedAt.slice(0, 10)) && note.includes('从 ' + meta.matchedCount + ' 套') && note.includes('不代表全榜') && rows.every((row, i) => {
+      const want = expected[i];
+      return row.dataset.rosterKey === want.key && row.querySelector('.cprn b').textContent === want.name && row.querySelector('.cprn .src').textContent === want.heroes && row.querySelector('.cprst b').textContent === want.rate && row.querySelector('.rnum').textContent === want.avg && row.querySelector('.cprg').textContent === want.n.toLocaleString() + ' 局';
+    });
+  })()`));
+}
+
 // ---- 开局 ----
 await go('/'); await ev(`localStorage.clear()`); await go('/');
 check('开局：5 个禁用 + 还没看到', await ev(`document.querySelectorAll('.ban').length`) === 6);
@@ -131,7 +152,7 @@ await ev(`document.querySelector('[data-ban="河洛"]').click()`); await sleep(5
 check('开局：备选 3 条', await ev(`document.querySelectorAll('#ans .alt').length`) === 3);
 check('开局：开始对局带上棋手', (await ev(`document.querySelector('#ans .btn.go').getAttribute('href')`)).includes('/play/kaituan?lord='));
 check('开局：十套路线，分三档', await ev(`document.querySelectorAll('.rgrid .rt').length === 10 && document.querySelectorAll('.tgroup').length === 3`));
-check('开局：热门但别打 6 条，带导入次数', await ev(`document.querySelectorAll('.trap').length === 6 && document.querySelector('.trap .uses').textContent.includes('万')`));
+await checkS2Recap('开局');
 check('开局：手机无横向溢出', await noOverflow());
 // 我的棋手
 await ev(`document.querySelector('[data-owned]').click()`); await sleep(300);
@@ -233,12 +254,7 @@ if (cardsData.talents.some((x) => x.name === sharedName) && cardsData.equipment.
 }
 await go('/rules');
 check('规则页', await ev(`document.querySelectorAll('.rule').length`) >= 6);
-check('热门但别打：6 条', await ev(`document.querySelectorAll('.traps .trap').length`) === 6);
-check('热门但别打：有统计的显示实测名次和场次', await ev(`(() => [...document.querySelectorAll('.traps .trap')].some(x => /实测 [0-9,]+ 局/.test(x.textContent)))()`));
-check('热门但别打：无统计与实测互补覆盖全部陷阱', await ev(`(() => { const traps = [...document.querySelectorAll('.traps .trap')]; const none = traps.filter(x => x.querySelector('.rm .src')?.textContent === '暂无统计').length; const measured = traps.filter(x => /实测 [0-9,]+ 局/.test(x.textContent)).length; return traps.length > 0 && none + measured === traps.length; })()`));
-
-check('热门高导入：4 条并带说明', await ev(`(() => { const h = document.querySelector('.hotnos'); return !!h && h.querySelectorAll('li').length === 4 && h.textContent.includes('452 万') && h.textContent.includes('273 万') && h.textContent.includes('无法判定强弱'); })()`));
-check('热门但别打：不把无统计的写成坑', await ev(`!document.querySelector('.traps')?.textContent.includes('坑')`));
+await checkS2Recap('规则页');
 await ev(`document.querySelector('[data-note]').click()`); await sleep(300);
 check('数据说明抽屉', await ev(`document.querySelector('#panel').textContent.includes('平均名次')`));
 
@@ -350,6 +366,7 @@ const metaC = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.getAt
 await go('/');
 check('SEO：首页标题与描述', (await ev(`document.title`)) === '王者万象棋攻略助手 - 万象棋谱' && (await metaC('meta[name="description"]')).startsWith('王者万象棋 S1 对局助手'), await ev(`document.title`));
 await go('/routes');
+await checkS2Recap('路线总览');
 check('SEO：路线页标题', (await ev(`document.title`)) === '王者万象棋强势阵容打法 - 万象棋谱', await ev(`document.title`));
 await go('/lords');
 check('SEO：棋手页标题', (await ev(`document.title`)) === '王者万象棋全棋手技能与数据 - 万象棋谱', await ev(`document.title`));
