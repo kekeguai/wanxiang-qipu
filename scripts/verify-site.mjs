@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateCardImages } from './lib/card-images.mjs';
+import { buildS2Comps } from './lib/s2-comps.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const D = path.join(ROOT, 'site/dist');
 // 动态 import 只接受 file:/data:/node: URL；Windows 的 D:\… 会被 ESM loader 拒绝。
@@ -160,6 +161,13 @@ for (const r of comps.records) {
     if (v.m != null) ok(v.m > 1 && v.m < 7, `${r.code} 变阵平均名次越界`);
   }
 }
+// 校验 S2 独立区块是由同源详情、官网阵容键和现役卡池重新构建的。
+const s2Source = path.join(ROOT, 'data', 's2-comps.json');
+try {
+  const s2 = existsSync(s2Source) ? buildS2Comps(JSON.parse(readFileSync(s2Source, 'utf8')), cards) : null;
+  ok(JSON.stringify(comps.currentSeason ?? null) === JSON.stringify(s2), 'S2 阵容区块与构建源不符');
+} catch (e) { ok(false, `S2 阵容：${e.message}`); }
+
 ok(nRetired === comps.meta.withRetiredHeroes, 'meta.withRetiredHeroes 对不上');
 ok(usedRetired.size === listedRetired.size, 'meta.retiredHeroes 声明了未使用的牌');
 ok(nStats === comps.meta.withStats, 'meta.withStats 对不上');
@@ -189,7 +197,7 @@ const headOf = (relPath) => {
     noindex: t.includes('<meta name="robots" content="noindex">'),
   };
 };
-const statsDate = String(comps.meta?.statsFetchedAt || '').slice(0, 10);
+const statsDate = String(comps.currentSeason?.meta?.statsFetchedAt || comps.meta?.statsFetchedAt || '').slice(0, 10);
 const cardSnapshot = String(cards.meta?.snapshot || '');
 const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
 const expectedFooter = `更新于 统计 ${statsDate} · 卡池 ${cardsDate}`;

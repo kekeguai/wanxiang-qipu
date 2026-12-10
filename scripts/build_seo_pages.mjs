@@ -21,7 +21,7 @@ const { SITE, SEO, PAGES, routeSeo, playSeo } = await load(path.join(DIST, 'data
 const { ROUTES } = await load(path.join(DIST, 'data', 'plan.js'));
 const comps = JSON.parse(readFileSync(path.join(DIST, 'data', 'comps.json'), 'utf8'));
 const cards = JSON.parse(readFileSync(path.join(DIST, 'data', 'cards.json'), 'utf8'));
-const statsDate = String(comps.meta?.statsFetchedAt || '').slice(0, 10);
+const statsDate = String(comps.currentSeason?.meta?.statsFetchedAt || comps.meta?.statsFetchedAt || '').slice(0, 10);
 const cardSnapshot = String(cards.meta?.snapshot || '');
 const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
 if (!/^\d{4}-\d{2}-\d{2}$/.test(statsDate) || !cardsDate) {

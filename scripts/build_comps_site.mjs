@@ -10,9 +10,11 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { buildS2Comps } from './lib/s2-comps.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const SRC = path.join(ROOT, 'data', 'comps.json');
+const S2_SRC = path.join(ROOT, 'data', 's2-comps.json');
 const CARDS = path.join(ROOT, 'site', 'dist', 'data', 'cards.json');
 const FACTS = path.join(ROOT, 'site', 'dist', 'data', 'facts.js');
 const OUT = path.join(ROOT, 'site', 'dist', 'data', 'comps.json');
@@ -173,6 +175,8 @@ if (unknownLords.size) {
   console.warn('提示：这些棋手没有图标，前端走文字兜底：', [...unknownLords].join('、'));
 }
 
+// S2 只附加到独立区块，不与旧版阵容、统计或变阵互相回填。
+const currentSeason = fs.existsSync(S2_SRC) ? buildS2Comps(JSON.parse(fs.readFileSync(S2_SRC, 'utf8')), cards) : null;
 const out = {
   meta: {
     total: records.length,
@@ -196,6 +200,7 @@ const out = {
     note: '数组顺序与 data/comps.json 一致；rosterKey 是「英雄数|英雄 id 升序」，同一套英雄的不同阵容码会得到同一个值，前端靠它去重排榜；name 已去掉 \\r\\n 并 trim；st 为 null 表示没有该来源的统计，不是 0；vars 为 null 表示没抓过变阵，[] 表示查过确实没有。',
   },
   records,
+  ...(currentSeason ? { currentSeason } : {}),
 };
 
 const text = JSON.stringify(out) + '\n';
