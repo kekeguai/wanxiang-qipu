@@ -55,6 +55,15 @@ test('rejects mixed season, scope and time window', () => {
   }
 });
 
+test('rejects an entire batch with an unverified S2 version', () => {
+  for (const version of ['v261119', 'v261211']) {
+    const data = fixture();
+    data.meta.version = version;
+    for (const row of data.rows) row.query.version = version;
+    assert.throws(() => buildS2Comps(data, cards), /未核实的 S2 详情版本/);
+  }
+});
+
 test('requires talent proof for variant-only IDs and never allows them in a base roster', () => {
   const noProof = fixture();
   noProof.specialVariantHeroes = [];

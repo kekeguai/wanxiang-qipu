@@ -324,6 +324,14 @@ if (s2) {
   check('S2：当前数据只列完整核对过的阵容', await ev(`document.querySelectorAll('#s2-comps .cp').length`) === s2.records.length);
   const s2Coverage = await txt('#s2-comps .cpsum');
   check('S2：说明首屏、官网匹配、核准收录和排除数', s2Coverage.includes(`首屏 ${s2.meta.discoveryCount} 套`) && s2Coverage.includes(`${s2.meta.officialMatchCount} 套与官网`) && s2Coverage.includes(`本次收录 ${s2.meta.matchedCount} 套、${s2.meta.variantsTotal} 条变阵`) && (s2.meta.excludedCount === 0 || s2Coverage.includes(`有 ${s2.meta.excludedCount} 套详情`)));
+  check('S2：主阵容是登场率，变阵是阵容组内占比', await ev(`(() => {
+    const overview = [...document.querySelectorAll('#s2-comps .cp > .stats')];
+    const variants = [...document.querySelectorAll('#s2-comps .cpv .stats')];
+    return overview.length === ${s2.records.length} && variants.length === ${s2.meta.variantsTotal} &&
+      overview.every((el) => el.textContent.includes('登场率') && !el.textContent.includes('阵容组内占比')) &&
+      variants.every((el) => el.textContent.includes('阵容组内占比') && !el.textContent.includes('登场率')) &&
+      [...document.querySelectorAll('#historical-comps .cpv .stats')].every((el) => !el.textContent.includes('阵容组内占比'));
+  })()`));
   check('S2：卡片用自己的场次和变阵数，且不与历史 ID 冲突', await ev(`(() => {
     const want = ${JSON.stringify(s2.records.map((r) => ({ code: r.code, games: r.st.n, variants: r.vars.length })))};
     return want.every((r) => {

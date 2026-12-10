@@ -19,9 +19,13 @@ const officialFeed = /^https:\/\/game\.gtimg\.cn\/images\/amside\/ide_timer\/(?:
 // cards.json 的相关卡只留名字，不能凭同名接受任意 ID。
 const officialTalentVariants = new Map([['1381', { name: '王维', talentId: '636224' }]]);
 
+// 只列出已从实际 S2 详情请求确认过的版本，不从版本号格式推断赛季。
+const verifiedS2Versions = new Set(['v261210']);
+
 export function buildS2Comps(snapshot, cards) {
   const m = snapshot?.meta;
-  fail(m?.season === 'S2' && m.source === 'datawxq.com' && /^v\d{6}$/.test(m.version) && m.statsScope === 'allPlayers' && m.gameType === '2' && m.windowDays === 7 && m.groupingMode === 'rosterSimilarity', '缺少已核对的 S2 详情口径');
+  fail(m?.season === 'S2' && m.source === 'datawxq.com' && m.statsScope === 'allPlayers' && m.gameType === '2' && m.windowDays === 7 && m.groupingMode === 'rosterSimilarity', '缺少已核对的 S2 详情口径');
+  fail(verifiedS2Versions.has(m.version), '未核实的 S2 详情版本：' + (m.version ?? '缺失'));
   fail(/^\d{8}$/.test(m.cardSnapshot) && /^\d{8}$/.test(cards?.meta?.snapshot) && m.cardSnapshot <= cards.meta.snapshot, '官方卡池快照日期不符');
   const { discoveryKeys, matchedKeys } = m;
   fail(unique(discoveryKeys) && discoveryKeys.length > 0 && discoveryKeys.every(keyFormat), '没有完整的首屏发现键');

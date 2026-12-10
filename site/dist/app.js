@@ -772,13 +772,14 @@ function cpLord(name) {
   return `<span class="cpl">${icon ? `<img src="${esc(icon)}" alt="">` : ''}${esc(name)}</span>`;
 }
 
-function cpVariant(v) {
+function cpVariant(v, current = false) {
+  const rateLabel = current ? '阵容组内占比' : '登场率';
   const swap = [
     ...v.add.map((n) => `<b class="up"${retiredHero(n) ? ' title="已下架的旧版英雄"' : ''}>+${esc(n)}</b>`),
     ...v.rem.map((n) => `<b class="dn"${retiredHero(n) ? ' title="已下架的旧版英雄"' : ''}>−${esc(n)}</b>`),
   ].join('');
   return `<li><div class="sw">${swap || '<b>原阵容</b>'}</div>
-    <div class="stats">${v.n != null ? `<span>${v.n.toLocaleString()} 局</span>` : ''}${v.ar != null ? `<span>登场率<b>${cpPct(v.ar)}</b></span>` : ''}${v.m != null ? `<span>平均名次<b>${v.m.toFixed(1)}</b></span>` : ''}</div></li>`;
+    <div class="stats">${v.n != null ? `<span>${v.n.toLocaleString()} 局</span>` : ''}${v.ar != null ? `<span>${rateLabel}<b>${cpPct(v.ar)}</b></span>` : ''}${v.m != null ? `<span>平均名次<b>${v.m.toFixed(1)}</b></span>` : ''}</div></li>`;
 }
 
 function cpCard(r, { current = false } = {}) {
@@ -789,7 +790,7 @@ function cpCard(r, { current = false } = {}) {
     : '<div class="src">暂无统计</div>';
   const vars = Array.isArray(r.vars)
     ? r.vars.length
-      ? `<details class="cpv"><summary>查看变阵 <b>${r.vars.length}</b></summary><ol>${r.vars.map(cpVariant).join('')}</ol></details>`
+      ? `<details class="cpv"><summary>查看变阵 <b>${r.vars.length}</b></summary><ol>${r.vars.map((v) => cpVariant(v, current)).join('')}</ol></details>`
       : '<div class="src">查过，这套没有变阵</div>'
     : '';
   // 阵容码就是这条记录的 code（lineupCode）。预置阵容的短编号也能导入，同样给复制。
@@ -870,7 +871,7 @@ function cpCurrentSeason() {
   const m = s2.meta;
   return `<section id="s2-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr"><div><h2 class="d">S2 全服统计</h2><p>万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
-    <div class="cpsum">榜单首屏 ${esc(m.discoveryCount)} 套中，${esc(m.officialMatchCount)} 套与官网阵容的英雄一致。本次收录 ${esc(m.matchedCount)} 套、${esc(m.variantsTotal)} 条变阵。${m.excludedCount ? `有 ${esc(m.excludedCount)} 套详情返回了不同阵容，未收录。` : ''}每套的统计和变阵来自同一份详情。</div>
+    <div class="cpsum">榜单首屏 ${esc(m.discoveryCount)} 套中，${esc(m.officialMatchCount)} 套与官网阵容的英雄一致。本次收录 ${esc(m.matchedCount)} 套、${esc(m.variantsTotal)} 条变阵。${m.excludedCount ? `有 ${esc(m.excludedCount)} 套详情返回了不同阵容，未收录。` : ''}每套的统计和变阵来自同一份详情，变阵占比按该阵容组的场次计算。</div>
     <div class="cpgrid">${s2.records.map((r) => cpCard(r, { current: true })).join('')}</div>
   </section>`;
 }
