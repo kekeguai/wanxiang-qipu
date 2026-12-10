@@ -35,8 +35,8 @@ const TRAP_EXTRA = [{
   id: 'yuhuan-sihaijing', lord: '玉环', name: '玉环日落海司空震',
   comp: ['莱西奥', '司空震', '海诺', '姜子牙', '姬小满', '亚瑟'],
   uses: 855358,
-  why: '多带海诺，少了钟馗、太乙真人：没有钩后排，也没有复生保护。',
-  fix: '去掉海诺，补回钟馗、太乙真人，按玉环日落海倒转打。',
+  why: '旧阵容的后排缺少保护，也没有钟馗钩人。',
+  fix: '按现在的玉环路线组队，不要照搬含旧姜子牙的阵容。',
   to: 'yuhuan',
 }];
 const TRAPS_ALL = [...TRAPS, ...TRAP_EXTRA];
@@ -179,12 +179,12 @@ function homePage(q) {
   </section>
 
   <section class="wrap sec rv">
-    <div class="hdr"><div><h2 class="d">十套路线</h2><p>数字是「开局选了这个棋手之后的全部对局」，不只算打成的人。点进去看每个阶段买什么。</p></div><a class="btn sm" href="/routes">全部路线</a></div>
+    <div class="hdr"><div><h2 class="d">十套路线</h2><p>打法按当前卡面更新。名次是旧卡池中选了该棋手的全部对局，不是新版打法成绩。</p></div><a class="btn sm" href="/routes">全部路线</a></div>
     ${routeGroups()}
   </section>
 
   <section class="wrap sec rv">
-    <div class="hdr"><div><h2 class="d">热门但别打</h2><p>这些阵容在社区里被大量导入；有统计的平均名次都在 3.8 名以后。</p></div></div>
+    <div class="hdr"><div><h2 class="d">旧版热门阵容回顾</h2><p>这些是旧卡池里的社区阵容和对局记录，不作新版强弱判断。</p></div></div>
     ${trapBlocks()}
   </section>
 
@@ -197,12 +197,12 @@ function homePage(q) {
 function routeTile(r) {
   const f = F[r.id];
   return `<a class="rt" href="/r/${esc(r.id)}">
-    <div class="pic">${f.splash ? `<img src="${esc(f.splash.src)}" alt="" loading="lazy" style="object-position:${f.splash.fx}% ${Math.min(40, f.splash.fy)}%">` : ''}${facLabel(r.faction)}${tierChip(f.tier)}</div>
+    <div class="pic">${f.splash ? `<img src="${esc(f.splash.src)}" alt="" loading="lazy" style="object-position:${f.splash.fx}% ${Math.min(40, f.splash.fy)}%">` : ''}${facLabel(r.faction)}${f.done ? tierChip(f.tier) : '<span class="chip">新打法</span>'}</div>
     <div class="bd">
       <h3 class="d">${esc(r.name)}</h3>
       <p class="tag">${esc(r.tag)}</p>
       <p>${esc(r.idea)}</p>
-      <div class="lr">${ruler(f.stat.avg, { sm: true, label: `${f.stat.lord} · 平均名次` })}<span class="lds">${r.lords.map((n) => `<img src="${esc(lordIcon(n))}" alt="${esc(n)}" title="${esc(n)}">`).join('')}</span></div>
+      <div class="lr">${ruler(f.stat.avg, { sm: true, label: `${esc(f.stat.lord)} · 历史平均名次` })}<span class="lds">${r.lords.map((n) => `<img src="${esc(lordIcon(n))}" alt="${esc(n)}" title="${esc(n)}">`).join('')}</span></div>
     </div>
   </a>`;
 }
@@ -252,8 +252,7 @@ function answerHTML(ban) {
   const p = picks[0];
   const r = p.r, f = F[r.id];
   const lo = L[p.lord];
-  const sh = f.lords.find((x) => x.name === p.lord)?.share || 0;
-  const s = { avg: lo.avg, top3: lo.top3, win: lo.win, games: lo.games, label: `${p.lord}的全部对局` };
+  const s = { avg: lo.avg, top3: lo.top3, win: lo.win, games: lo.games, label: `旧样本 · ${p.lord}的全部对局` };
   const alt = r.lords.filter((l) => l !== p.lord);
   const note = BANS[ban]?.note;
   return `
@@ -262,7 +261,7 @@ function answerHTML(ban) {
     <p class="idea">${esc(r.idea)}</p>
     ${ruler(s.avg)}
     ${statLine(s)}
-    <p class="share">${sh >= 0.35 ? `${esc(p.lord)}的对局里 ${Math.round(sh * 100)}% 在打这套，数字基本就是这套的表现。` : `${esc(p.lord)}什么都能打（只有 ${Math.round(sh * 100)}% 的对局打这套），数字是它全部对局的平均。`}</p>
+    <p class="share">打法按当前卡面更新；名次仅供旧版棋手表现参考。</p>
     <div class="acts">
       <a class="btn go" href="/play/${esc(r.id)}?lord=${esc(encodeURIComponent(p.lord))}">${I.play}开始对局</a>
       <a class="btn" href="/r/${esc(r.id)}">怎么打</a>
@@ -346,11 +345,11 @@ async function showAnswer(ban, o = {}) {
 // ---------- 页面：路线列表 ----------
 function routesPage() {
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>数字是「开局选了这个棋手之后的全部对局」：打成的、没打成的都算。只算打成的人会让每套都显得很强。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>打法按当前卡面更新。名次是旧卡池中选了该棋手的全部对局，打成的、没打成的都算。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
     ${routeGroups()}
   </section>
   <section class="wrap sec">
-    <div class="hdr"><div><h2 class="d">热门但别打</h2><p>这些阵容在社区里被大量导入；有统计的平均名次都在 3.8 名以后。</p></div></div>
+    <div class="hdr"><div><h2 class="d">旧版热门阵容回顾</h2><p>这些是旧卡池里的社区阵容和对局记录，不作新版强弱判断。</p></div></div>
     ${trapBlocks()}
   </section>`;
 }
@@ -413,7 +412,7 @@ function routePage(id) {
       <div class="lr">${lordsHTML}</div>
       ${ruler(s.avg)}
       ${statLine(s)}
-      <p class="share">${s.share >= 0.35 ? `${esc(s.lord)}的对局里 ${Math.round(s.share * 100)}% 在打这套。` : ''}${tierChip(f.tier)}</p>
+      <p class="share">旧版棋手表现，不是新版打法成绩。${f.done ? tierChip(f.tier) : '<span class="chip">新打法 · 暂无对局统计</span>'}</p>
       <div class="acts">
         <a class="btn go" href="/play/${esc(id)}?lord=${esc(encodeURIComponent(lordFor(r).lord))}">${I.play}开始对局</a>
         ${f.code ? `<button class="btn" data-code="${id}">${I.copy}阵容码</button>` : ''}
@@ -424,10 +423,10 @@ function routePage(id) {
 
   <section class="wrap sec rv" style="padding-top:clamp(28px,4vw,48px)">
     <div class="facts">
-      <div class="fact"><div class="k">什么时候打不了</div><div class="v bad">禁${f.bans.map(short).join('或禁')}</div><div class="s">${f.bans.length > 1 ? '主核和关键牌不在同一个阵营' : '主核所在阵营'}</div></div>
+      <div class="fact"><div class="k">什么时候打不了</div><div class="v ${f.bans.length ? 'bad' : ''}">${f.bans.length ? `禁${esc(f.bans.map(short).join('或禁'))}` : '无固定限制'}</div><div class="s">${f.bans.length > 1 ? '主核和关键牌不在同一个阵营' : f.bans.length ? '主核所在阵营' : '按禁用替换缺少的配牌'}</div></div>
       <div class="fact"><div class="k">怕不怕撞车</div><div class="v ${cont?.level === 1 ? 'good' : cont?.level === 3 ? 'bad' : ''}">${contText}</div><div class="s">${contSub}</div></div>
       <div class="fact"><div class="k">要等几阶</div><div class="v">${top} 阶</div><div class="s">${topNames.join('、')}</div></div>
-      <div class="fact"><div class="k">打成这套时</div><div class="v">${f.done ? `平均第 ${f.done.avg.toFixed(1)} 名` : '—'}</div><div class="s">只算最后打成的对局，会偏好看${r.hard ? '；' + esc(r.hard) : ''}</div></div>
+      <div class="fact"><div class="k">打成这套时</div><div class="v">${f.done ? `平均第 ${f.done.avg.toFixed(1)} 名` : '—'}</div><div class="s">${f.done ? '旧样本，只算最后打成的对局' : '新版阵容暂无可用对局数据'}${r.hard ? '；' + esc(r.hard) : ''}</div></div>
     </div>
   </section>
 
@@ -468,9 +467,9 @@ function routePage(id) {
   <section class="wrap sec rv">
     <div class="hdr"><div><h2 class="d">天赋</h2><p>每次升级三选一。</p></div></div>
     <div class="tal">
-      <div><div class="t">看到就拿</div><div class="chips">${r.talents.must.map((t) => `<button class="chip gold" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
-      <div><div class="t">可以拿</div><div class="chips">${r.talents.good.map((t) => `<button class="chip" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
-      <div><div class="t">别拿</div><div class="chips">${r.talents.avoid.length ? r.talents.avoid.map((t) => `<button class="chip bad" data-card="${esc(t)}">${esc(t)}</button>`).join('') : '<span class="small">没有特别冲突的</span>'}</div></div>
+      <div><div class="t">看到就拿</div><div class="chips">${r.talents.must.map((t) => `<button class="chip gold" data-card="${esc(t)}" data-card-kind="talents">${esc(t)}</button>`).join('')}</div></div>
+      <div><div class="t">可以拿</div><div class="chips">${r.talents.good.map((t) => `<button class="chip" data-card="${esc(t)}" data-card-kind="talents">${esc(t)}</button>`).join('')}</div></div>
+      <div><div class="t">别拿</div><div class="chips">${r.talents.avoid.length ? r.talents.avoid.map((t) => `<button class="chip bad" data-card="${esc(t)}" data-card-kind="talents">${esc(t)}</button>`).join('') : '<span class="small">没有特别冲突的</span>'}</div></div>
     </div>
   </section>
 
@@ -578,7 +577,7 @@ function playPage(id, q) {
       <p class="lab">买这些（金点 = 留到最后）</p>
       <div class="cdrow">${(x.buy || []).map((h) => card(h, { core: h === r.carry, keep: B.has(h) })).join('')}</div>
       <ul class="todo">${(x.do || []).map((d) => `<li>${esc(d)}</li>`).join('')}</ul>
-      ${x.see?.length ? `<div class="see"><span class="t">这阶段看到就拿</span>${x.see.map((t) => `<button class="chip gold" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}`;
+      ${x.see?.length ? `<div class="see"><span class="t">这阶段看到就拿</span>${x.see.map((t) => `<button class="chip gold" data-card="${esc(t)}" data-card-kind="talents">${esc(t)}</button>`).join('')}</div>` : ''}`;
   return `<div class="play">
     <div class="pbar"><div class="wrap">
       <a class="back" href="/r/${esc(id)}" aria-label="返回路线">${I.back}</a>
@@ -598,8 +597,8 @@ function playPage(id, q) {
       </div>
       <aside class="prail">
         <div class="bwrap"><p class="t"><span>成型站位</span><span>实线 = 这时应该已经买过</span></p>${boardSVG(r, { have, fresh, uid: 'p' })}</div>
-        <div class="box"><p class="t"><span>天赋看到就拿</span></p><div class="chips">${r.talents.must.map((t) => `<button class="chip gold" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-          ${r.talents.avoid.length ? `<p class="t" style="margin-top:14px"><span>别拿</span></p><div class="chips">${r.talents.avoid.map((t) => `<button class="chip bad" data-card="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}
+        <div class="box"><p class="t"><span>天赋看到就拿</span></p><div class="chips">${r.talents.must.map((t) => `<button class="chip gold" data-card="${esc(t)}" data-card-kind="talents">${esc(t)}</button>`).join('')}</div>
+          ${r.talents.avoid.length ? `<p class="t" style="margin-top:14px"><span>别拿</span></p><div class="chips">${r.talents.avoid.map((t) => `<button class="chip bad" data-card="${esc(t)}" data-card-kind="talents">${esc(t)}</button>`).join('')}</div>` : ''}
         </div>
       </aside>
     </div>
@@ -651,7 +650,7 @@ function lordsPage() {
         <h3 class="d">${esc(n)}</h3>
         ${v.avg ? `${ruler(v.avg, { sm: true })}
         <div class="stats"><span>前三<b>${Math.round(v.top3)}%</b></span><span>吃鸡<b>${Math.round(v.win)}%</b></span><span>${v.pick}% 的人在用</span></div>` : '<p class="small" style="margin:0">顶尖局统计还没覆盖这个棋手。</p>'}
-        <div class="rs">${v.routes.length ? v.routes.map((id) => `<span class="chip">${esc(R[id].name)}</span>`).join('') : LORD_TRAP[n] ? `<span class="chip bad">别打${esc(TRAPS.find((t) => t.id === LORD_TRAP[n]).name.replace(/（.*）/, ''))}</span>` : '<span class="chip">暂无法推荐</span>'}</div>
+        <div class="rs">${v.routes.length ? v.routes.map((id) => `<span class="chip">${esc(R[id].name)}</span>`).join('') : LORD_TRAP[n] ? `<span class="chip">有旧版样本</span>` : '<span class="chip">暂无法推荐</span>'}</div>
       </div>
     </button>`).join('')}</div>
   </section>`;
@@ -666,7 +665,7 @@ function openLord(n) {
     ${v.avg ? ruler(v.avg) : '<p class="small">官方卡池里有这个棋手，但顶尖局统计还没覆盖，暂无法推荐。</p>'}
     ${v.avg ? `<div class="stats" style="margin-top:8px"><span>前三<b>${Math.round(v.top3)}%</b></span><span>吃鸡<b>${Math.round(v.win)}%</b></span><span>${v.games?.toLocaleString()} 局</span></div>` : ''}
     ${v.routes.length ? `<h3>打什么</h3><div class="chips">${v.routes.map((id) => `<a class="btn sm" href="/r/${esc(id)}">${esc(R[id].name)}</a>`).join('')}</div>` : trap ? '' : '<h3>打什么</h3><p class="small">当前路线库里还没有以它为主的打法，暂无法推荐。</p>'}
-    ${trap ? `<h3>别打</h3><p>${esc(trap.name)}：${esc(trap.why)}${esc(trap.fix)}</p>` : ''}
+    ${trap ? `<h3>旧版样本</h3><p>${esc(trap.name)}：${esc(trap.why)}${esc(trap.fix)}</p>` : ''}
     <h3>技能</h3>
     ${v.stages.map((s) => s.cards.map((c) => `<div class="skill"><b>${esc(c.name)}<small>${esc(s.stage)}</small></b><p>${esc(c.text)}</p></div>`).join('')).join('')}`);
 }
@@ -675,13 +674,13 @@ function openLord(n) {
 let cq = { tab: 'heroes', q: '', fac: '全部', tier: 0 };
 function cardsPage() {
   const tabs = [['heroes', '英雄'], ['effects', '效果牌'], ['equipment', '装备'], ['talents', '天赋']];
-  const facs = ['全部', '河洛', '逐鹿', '日落海', '三分之地', '大河流域', '无阵营'];
+  const facs = ['全部', ...new Set(CARDS.heroes.map((c) => c.faction).filter(Boolean))];
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">查牌</h2><p>官方卡面，9/24 版本。点卡看效果和在哪些路线里用到。</p></div></div>
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">查牌</h2><p>官方卡面${CARDS.meta?.patch ? ` · ${esc(CARDS.meta.patch)} 快照` : ''}。点卡看效果和在哪些路线里用到。</p></div></div>
     <div class="cfilter">
       <input id="cq" type="search" placeholder="搜名字或效果，比如「复生」" value="${esc(cq.q)}" autocomplete="off">
       <div class="seg" id="ctab">${tabs.map(([k, n]) => `<button data-ctab="${k}" class="${cq.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="seg" id="cfac" ${cq.tab === 'heroes' ? '' : 'hidden'}>${facs.map((f) => `<button data-cfac="${f}" class="${cq.fac === f ? 'on' : ''}">${f === '全部' ? '全部阵营' : short(f)}</button>`).join('')}</div>
+      <div class="seg" id="cfac" ${cq.tab === 'heroes' ? '' : 'hidden'}>${facs.map((f) => `<button data-cfac="${esc(f)}" class="${cq.fac === f ? 'on' : ''}">${f === '全部' ? '全部阵营' : esc(short(f))}</button>`).join('')}</div>
       <div class="seg" id="ctier">${[0, 1, 2, 3, 4, 5].map((t) => `<button data-ctier="${t}" class="${cq.tier === t ? 'on' : ''}">${t ? `${t} 阶` : '全部'}</button>`).join('')}</div>
     </div>
     <div id="cgrid"></div>
@@ -700,7 +699,7 @@ function cardsFill() {
     g.innerHTML = list.sort((a, b) => a.tier - b.tier).map((c) => card(c.name)).join('') || '<p class="small">没有找到。</p>';
   } else {
     g.className = 'cgrid txt';
-    g.innerHTML = list.map((c) => `<button class="ci" data-card="${esc(c.name)}"><img src="${esc(c.img || '')}" alt="" loading="lazy"><span><b>${esc(c.name)}</b><p>${esc(c.text || '')}</p></span></button>`).join('') || '<p class="small">没有找到。</p>';
+    g.innerHTML = list.map((c) => `<button class="ci" data-card="${esc(c.name)}" data-card-kind="${esc(cq.tab)}"><img src="${esc(c.img || '')}" alt="" loading="lazy"><span><b>${esc(c.name)}</b><p>${esc(c.text || '')}</p></span></button>`).join('') || '<p class="small">没有找到。</p>';
   }
 }
 
@@ -726,16 +725,21 @@ function statTable(c) {
   return rows.length ? `<h3>属性</h3><div class="stt">${rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}</div>` : '';
 }
 
-function openCard(name) {
-  const c = BY[name];
+function openCard(name, kind) {
+  const c = kind ? CARDS[kind]?.find((item) => item.name === name) : BY[name];
   if (!c) return;
-  const used = ROUTES.filter((r) => r.board.some((b) => b.h === name) || Object.values(r.stages).some((s) => (s.buy || []).includes(name) || (s.bid || []).some((b) => b[0] === name) || (s.see || []).includes(name)) || r.gear.includes(name) || [...r.talents.must, ...r.talents.good].includes(name));
-  const avoid = ROUTES.filter((r) => r.talents.avoid.includes(name));
+  const section = kind || c._k;
+  const used = ROUTES.filter((r) => {
+    if (section === 'equipment') return r.gear.includes(name);
+    if (section === 'talents') return [...r.talents.must, ...r.talents.good].includes(name) || Object.values(r.stages).some((s) => s.see?.includes(name));
+    return r.board.some((b) => b.h === name) || Object.values(r.stages).some((s) => s.buy?.includes(name) || s.bid?.some(([h]) => h === name));
+  });
+  const avoid = section === 'talents' ? ROUTES.filter((r) => r.talents.avoid.includes(name)) : [];
   const full = ART['hero:' + name];
   const nodes = c.skills?.[0]?.nodes || [];
   openSheet(`${full ? `<img class="big" src="${esc(full)}" alt="${esc(name)} 卡面">` : c.art ? `<img class="big" src="${esc(c.art)}" alt="">` : c.img ? `<img class="big" style="max-width:120px" src="${esc(c.img)}" alt="">` : ''}
     <h2 class="d">${esc(name)}</h2>
-    <div class="chips">${c.tier ? `<span class="chip">${c.tier} 阶</span>` : ''}${c.faction ? `<span class="chip">${esc(c.faction)}</span>` : ''}${c.cost != null && c._k !== 'heroes' ? `<span class="chip">${c.cost} 能量</span>` : ''}</div>
+    <div class="chips">${c.tier ? `<span class="chip">${c.tier} 阶</span>` : ''}${c.faction ? `<span class="chip">${esc(c.faction)}</span>` : ''}${c.cost != null && section !== 'heroes' ? `<span class="chip">${c.cost} 能量</span>` : ''}</div>
     ${c.text ? `<p>${esc(c.text)}</p>` : ''}
     ${statTable(c)}
     ${c.awake ? `<h3>觉醒后</h3><p>${esc(c.awake)}</p>` : ''}
@@ -752,7 +756,11 @@ function openCard(name) {
 // 不再用 0.1 阈值切换精度：那样 9.9% 写 10.0%、10% 写 10%，同一个数两种写法（issue #20）。
 const cpPct = (v) => { const p = v * 100; return p === 0 ? '0%' : p < 1 ? `${p.toFixed(1)}%` : `${Math.round(p)}%`; };
 
+const retiredHero = (name) => Object.hasOwn(COMPS.meta?.retiredHeroes || {}, name);
+const archivedComp = (r) => r.heroes.some(retiredHero);
+
 function cpHero(name) {
+  if (retiredHero(name)) return `<span class="chi" title="已下架的旧版英雄"><img src="${esc(COMPS.meta.retiredHeroes[name])}" alt="" loading="lazy" decoding="async"><span>${esc(name)}</span></span>`;
   const c = BY[name];
   // 变阵里可能出现查牌库里没有的牌（例如新英雄）：名字照显示，只是没有图标，不假装有。
   if (!c) return `<span class="chi pic-none" title="这张牌不在查牌库里">${esc(name)}</span>`;
@@ -766,8 +774,8 @@ function cpLord(name) {
 
 function cpVariant(v) {
   const swap = [
-    ...v.add.map((n) => `<b class="up">+${esc(n)}</b>`),
-    ...v.rem.map((n) => `<b class="dn">−${esc(n)}</b>`),
+    ...v.add.map((n) => `<b class="up"${retiredHero(n) ? ' title="已下架的旧版英雄"' : ''}>+${esc(n)}</b>`),
+    ...v.rem.map((n) => `<b class="dn"${retiredHero(n) ? ' title="已下架的旧版英雄"' : ''}>−${esc(n)}</b>`),
   ].join('');
   return `<li><div class="sw">${swap || '<b>原阵容</b>'}</div>
     <div class="stats">${v.n != null ? `<span>${v.n.toLocaleString()} 局</span>` : ''}${v.ar != null ? `<span>登场率<b>${cpPct(v.ar)}</b></span>` : ''}${v.m != null ? `<span>平均名次<b>${v.m.toFixed(1)}</b></span>` : ''}</div></li>`;
@@ -775,6 +783,7 @@ function cpVariant(v) {
 
 function cpCard(r) {
   const st = r.st;
+  const archived = archivedComp(r);
   const stats = st
     ? `<div class="stats"><span>登场率<b>${cpPct(st.a)}</b></span><span>平均名次<b>${st.m.toFixed(1)}</b></span><span>${st.n.toLocaleString()} 局</span></div>`
     : '<div class="src">暂无统计</div>';
@@ -785,12 +794,12 @@ function cpCard(r) {
     : '';
   // 阵容码就是这条记录的 code（lineupCode）。预置阵容的短编号也能导入，同样给复制。
   const copyBtn = r.code
-    ? `<button class="btn sm cpbtn" type="button" data-copy="${esc(r.code)}">复制阵容码</button>`
+    ? `<button class="btn sm cpbtn" type="button" data-copy="${esc(r.code)}"${archived ? ' data-retired title="有已下架的牌，可能无法导入"' : ''}>${archived ? '复制旧阵容码' : '复制阵容码'}</button>`
     : '<button class="btn sm cpbtn" type="button" disabled>无阵容码</button>';
   const rt = cpRoute(r);
   const go = rt ? `<a class="cpgo" href="/r/${esc(rt.id)}" data-r="${esc(rt.id)}">去这里看打法 ${I.arrow}</a>` : '';
   return `<article class="cp" id="cp-${esc(r.code)}">
-    <div class="cphd"><h3 class="d">${esc(r.name)}</h3>${r.preset ? '<span class="chip">官方预置</span>' : ''}</div>
+    <div class="cphd"><h3 class="d">${esc(r.name)}</h3>${archived ? '<span class="chip archived">含下架牌</span>' : ''}${r.preset ? '<span class="chip">官方预置</span>' : ''}</div>
     <div class="cpls">${r.lords.map(cpLord).join('')}<span class="src">社区阵容 ${esc(r.code)}</span></div>
     <div class="chs">${r.heroes.map(cpHero).join('')}</div>
     ${stats}${vars}
@@ -818,6 +827,7 @@ function cpTop() {
 // 阵容名会随版本改，不能按名字写死。Jaccard >= 0.86 视为同一套；
 // 或者主核相同、至少 5 张牌重合（换了两三张的变阵），也算有对应打法。
 function cpRoute(r) {
+  if (archivedComp(r)) return null;
   let best = null, bj = 0;
   for (const rt of ROUTES) {
     const x = jac(r.heroes, rt.board.map((b) => b.h));
@@ -839,7 +849,7 @@ function cpRank() {
     typeof fetchedAt === 'string' && fetchedAt ? `更新于 ${esc(fetchedAt.slice(0, 10))}` : '',
   ].filter(Boolean).join(' · ');
   return `<div class="cprank">
-    <div class="cprh"><b class="d">平均名次最好的 ${top.length} 套</b><span class="src">统计维度：全服${scope ? `（${esc(scope)}）` : ''}${facts ? ` · ${facts}` : ''} · 按平均名次升序，越低越好</span></div>
+    <div class="cprh"><b class="d">历史样本平均名次前 ${top.length} 套</b><span class="src">统计维度：全服${scope ? `（${esc(scope)}）` : ''}${facts ? ` · ${facts}` : ''} · 按平均名次升序，越低越好</span></div>
     <ol class="cprs">${top.map((g, i) => {
     const r = g[0];
     const rt = cpRoute(r);
@@ -848,7 +858,7 @@ function cpRank() {
       <div class="cprn"><b class="d">${esc(r.name)}</b><span class="cprl">${r.lords.map(cpLord).join('')}</span>${g.length > 1 ? `<span class="src">共 ${g.length} 套同阵容</span>` : ''}</div>
       ${ruler(r.st.m, { sm: true, dp: 2 })}
       <div class="cprst"><span>吃鸡<b>${cpPct(r.st.f)}</b></span><span>前三<b>${cpPct(r.st.t)}</b></span><span class="cprg">${r.st.n.toLocaleString()} 局</span></div>
-      <div class="cpra">${rt ? `<a class="btn sm" href="/r/${esc(rt.id)}" data-r="${esc(rt.id)}">查看打法</a>` : '<span class="src">当前版本胜率最高，打法待补充</span>'}</div>
+      <div class="cpra">${rt ? `<a class="btn sm" href="/r/${esc(rt.id)}" data-r="${esc(rt.id)}">查看打法</a>` : `<span class="src">${archivedComp(r) ? '历史阵容 · 含下架牌' : '暂无对应打法'}</span>`}</div>
     </li>`;
   }).join('')}</ol>
   </div>`;
@@ -863,12 +873,12 @@ function compsPage() {
   }
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">阵容</h2><p>官方社区里的阵容，原文照录。有对局统计的标出登场率和平均名次；抓得到的还列出变阵，也就是常被改成的几套。</p></div></div>
-    <div class="cpsum">共 ${recs.length} 套 · ${m.withStats || 0} 套有对局统计 · ${m.withVariants || 0} 套有变阵（${m.variantsTotal || 0} 条）</div>
+    <div class="cpsum">共 ${recs.length} 套 · ${m.withStats || 0} 套有对局统计 · ${m.withVariants || 0} 套有变阵（${m.variantsTotal || 0} 条）${m.withRetiredHeroes ? ` · ${m.withRetiredHeroes} 套含下架牌，保留作历史记录` : ''}</div>
     ${cpRank()}
     <div class="cpgrid">${recs.map(cpCard).join('')}</div>
   </section>
   <section class="wrap sec">
-    <p class="small">阵容名和棋手名来自官方社区阵容，是玩家原创内容，原文照录，版权归原作者。登场率是这套阵容在统计对局里的占比，平均名次按 6 人一局算。统计和变阵只覆盖匹配到的那部分阵容。</p>
+    <p class="small">阵容名和棋手名来自官方社区阵容，是玩家原创内容，原文照录，版权归原作者。下架过的旧牌不会替换成同角色的新牌。登场率是这套阵容在统计对局里的占比，平均名次按 6 人一局算。统计和变阵只覆盖匹配到的那部分阵容。</p>
   </section>`;
 }
 
@@ -879,7 +889,7 @@ function rulesPage() {
     <div class="rules">${RULES.map(ruleCard).join('')}</div>
   </section>
   <section class="wrap sec">
-    <div class="hdr"><div><h2 class="d">热门但别打</h2></div></div>
+    <div class="hdr"><div><h2 class="d">旧版热门阵容回顾</h2></div></div>
     ${trapBlocks()}
   </section>`;
 }
@@ -896,11 +906,11 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet || e.target.clos
 
 function openNote() {
   openSheet(`<h2 class="d">数字怎么来的</h2>
-    <p>对局数字来自 datawxq.com 的公开榜单：顶尖棋手、9/24 版本、近 7 天。</p>
+    <p>路线和棋手的数字来自旧版榜单（${esc(FACTS.source)}）；当前打法按官方卡面调整，尚未用新版对局验证。</p>
     <dl>
       <dt>平均名次</dt><dd>6 人一局，第 1 名最好，3.5 是平均。</dd>
       <dt>前三 · 吃鸡</dt><dd>进前三、拿第一的对局比例。</dd>
-      <dt>路线的主数字</dt><dd>「开局选了这个棋手之后的全部对局」。棋手第一回合就定了，打成的、半路崩的都算在里面，最接近你开局这么选之后的真实结果。我们用专门打这套的棋手（比如香香的对局 68% 在打开团射）来代表这套路线。</dd>
+      <dt>路线的主数字</dt><dd>「开局选了这个棋手之后的全部对局」。棋手第一回合就定了，打成的、半路崩的都算在里面，最接近你开局这么选之后的真实结果。只用来参考这个棋手在旧卡池的表现。</dd>
       <dt>打成这套时</dt><dd>对局结束时场上是这套阵容的对局。没打成的人被算进了别的阵容，只剩成功的人，所以会比主数字好看很多（例如玉环打成倒转时平均 2.9，但玉环的全部对局是 3.4）。只用来参考上限。</dd>
       <dt>样本</dt><dd>冷门棋手（孙小宾、班叔、玉环、庄小鱼，各占 2% 以下）的玩家可能是专门练这套的高手，数字会偏好；热门的嬴律、明先生、香香更可信。</dd>
       <dt>成型后值得带 · 决赛别留</dt><dd>同一个主核的对局里比较有这张牌和没有这张牌，已经扣掉这张牌在所有对局里的平均表现。</dd>
@@ -913,8 +923,7 @@ function openNote() {
     <p>游戏更新后数字会变。本站统计数据更新于 ${esc(String(COMPS.meta?.statsFetchedAt || '').slice(0, 10))}。</p>`);
 }
 
-// 完整棋手池：官方卡池里的 21 个（data/cards.json → lords）。
-// FACTS.lords 只有上榜或有立绘的棋手，光按它渲染会漏人。
+// 完整棋手池：官方卡池里的 lords，不按是否有样本或推荐路线过滤。
 function allLords() {
   const out = new Map();
   for (const c of CARDS.lords || []) out.set(c.name, { name: c.name, img: c.img || '' });
@@ -1033,7 +1042,7 @@ document.addEventListener('click', async (e) => {
   if (d.ban) {
     history.replaceState(null, '', `/?ban=${encodeURIComponent(d.ban)}`);
     showAnswer(d.ban);
-  } else if (d.card) { e.preventDefault(); openCard(d.card); }
+  } else if (d.card) { e.preventDefault(); openCard(d.card, d.cardKind); }
   else if (d.lord) openLord(d.lord);
   else if (d.code) {
     const c = F[d.code].code;
@@ -1041,7 +1050,8 @@ document.addEventListener('click', async (e) => {
     toast(ok ? '阵容码已复制：游戏大厅「阵容」→「收藏阵容」→「导入阵容」' : `复制失败，阵容码：${c.key}`);
   } else if (d.copy) {
     const ok = await copy(d.copy);
-    toast(ok ? '阵容码已复制：游戏大厅「阵容」→「收藏阵容」→「导入阵容」' : `复制失败，阵容码：${d.copy}`);
+    const copied = 'retired' in d ? '旧阵容码已复制：含下架牌，可能无法导入' : '阵容码已复制：游戏大厅「阵容」→「收藏阵容」→「导入阵容」';
+    toast(ok ? copied : `复制失败，阵容码：${d.copy}`);
     if (ok && t.tagName === 'BUTTON') {
       const old = t.textContent;
       t.textContent = '已复制';

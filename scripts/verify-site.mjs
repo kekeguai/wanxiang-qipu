@@ -15,8 +15,9 @@ const { FACTS } = await load(path.join(D, 'data/facts.js'));
 const { ICONS } = await load(path.join(D, 'data/icons.js'));
 const cards = JSON.parse(readFileSync(path.join(D, 'data/cards.json')));
 const art = JSON.parse(readFileSync(path.join(D, 'data/art.json')));
-const BY = {};
-for (const k of ['heroes', 'effects', 'equipment', 'talents']) for (const c of cards[k]) BY[c.name] = { ...c, k };
+const sectionNames = Object.fromEntries(['heroes', 'effects', 'equipment', 'talents'].map((k) => [k, new Set(cards[k].map((c) => c.name))]));
+const { heroes: heroNames, equipment: equipmentNames, talents: talentNames } = sectionNames;
+const allNames = new Set(Object.values(sectionNames).flatMap((names) => [...names]));
 const fails = [];
 const ok = (c, m) => { if (!c) fails.push(m); };
 const file = (p) => ok(p && existsSync(path.join(D, p)), `缺文件 ${p}`);
@@ -27,11 +28,12 @@ ok(STAGES.length === 7, '阶段数');
 for (const r of ROUTES) {
   const f = FACTS.routes[r.id];
   ok(f, `${r.id} 没有 facts`);
-  ok(BY[r.carry]?.k === 'heroes', `${r.id} 主核 ${r.carry}`);
+  ok(heroNames.has(r.carry), `${r.id} 主核 ${r.carry}`);
+  ok(heroNames.has(r.sig), `${r.id} 标志英雄 ${r.sig}`);
   ok(r.board.some((b) => b.h === r.carry), `${r.id} 棋盘里没有主核`);
   const seen = new Set();
   for (const b of r.board) {
-    ok(BY[b.h]?.k === 'heroes', `${r.id} 棋盘 ${b.h}`);
+    ok(heroNames.has(b.h), `${r.id} 棋盘 ${b.h}`);
     ok(b.r >= 1 && b.r <= 4 && b.c >= 1 && b.c <= 7, `${r.id} 位置越界 ${b.h}`);
     ok(!seen.has(b.r + ',' + b.c), `${r.id} 位置重复 ${b.h}`); seen.add(b.r + ',' + b.c);
   }
@@ -40,21 +42,23 @@ for (const r of ROUTES) {
     const x = r.stages[s.id];
     ok(x, `${r.id} 缺阶段 ${s.id}`);
     if (!x) continue;
-    if (s.kind === 'auction') { ok(x.bid?.length >= 2, `${r.id} ${s.id} 拍品少于 2`); for (const [h, cap] of x.bid) { ok(BY[h], `${r.id} ${s.id} 拍品 ${h}`); ok(cap > 0 && cap <= 15, `${r.id} ${s.id} 出价 ${cap}`); } }
-    else { ok(x.buy?.length >= 1 && x.do?.length >= 1, `${r.id} ${s.id} 空`); for (const h of x.buy) ok(BY[h], `${r.id} ${s.id} 买 ${h}`); for (const t of x.see || []) ok(BY[t], `${r.id} ${s.id} 天赋 ${t}`); for (const d of x.do) ok(d.length <= 40, `${r.id} ${s.id} 句子太长：${d}`); }
+    if (s.kind === 'auction') { ok(x.bid?.length >= 2, `${r.id} ${s.id} 拍品少于 2`); for (const [h, cap] of x.bid) { ok(allNames.has(h), `${r.id} ${s.id} 拍品 ${h}`); ok(cap > 0 && cap <= 15, `${r.id} ${s.id} 出价 ${cap}`); } }
+    else { ok(x.buy?.length >= 1 && x.do?.length >= 1, `${r.id} ${s.id} 空`); for (const h of x.buy) ok(allNames.has(h), `${r.id} ${s.id} 买 ${h}`); for (const t of x.see || []) ok(talentNames.has(t), `${r.id} ${s.id} 天赋 ${t}`); for (const d of x.do) ok(d.length <= 40, `${r.id} ${s.id} 句子太长：${d}`); }
   }
   // 成型阵容的每个人都应该在某个阶段出现过（对局模式里棋盘会逐步点亮）
   const bought = new Set(Object.values(r.stages).flatMap((x) => [...(x.buy || []), ...(x.bid || []).map((b) => b[0])]));
   for (const b of r.board) ok(bought.has(b.h), `${r.id} 成型阵容里的 ${b.h} 从没出现在购买/拍卖里`);
-  for (const t of [...r.talents.must, ...r.talents.good, ...r.talents.avoid]) ok(BY[t]?.k === 'talents', `${r.id} 天赋 ${t}`);
-  for (const g of r.gear) ok(BY[g]?.k === 'equipment', `${r.id} 装备 ${g}`);
-  for (const n of r.logic) for (const c of n.cards) ok(n.lord ? FACTS.lords[c] : BY[c], `${r.id} 机制 ${c}`);
+  for (const t of [...r.talents.must, ...r.talents.good, ...r.talents.avoid]) ok(talentNames.has(t), `${r.id} 天赋 ${t}`);
+  for (const g of r.gear) ok(equipmentNames.has(g), `${r.id} 装备 ${g}`);
+  for (const n of r.logic) for (const c of n.cards) ok(n.lord ? FACTS.lords[c] : allNames.has(c), `${r.id} 机制 ${c}`);
   for (const l of r.lords) ok(FACTS.lords[l], `${r.id} 棋手 ${l}`);
   for (const p of r.pivots) if (p.to) ok(ROUTES.some((x) => x.id === p.to), `${r.id} 转型到不存在的 ${p.to}`);
   ok(r.idea.length <= 40, `${r.id} 一句话太长`);
   ok(f?.stat?.avg > 1 && f.stat.avg < 6 && f.stat.games > 300, `${r.id} 数字异常`);
   if (f?.splash) file(f.splash.src);
   if (f?.code) ok(/^\d{15,20}$/.test(f.code.key), `${r.id} 阵容码格式`);
+  for (const entry of [...(f?.partners?.plus || []), ...(f?.partners?.minus || [])]) ok(heroNames.has(entry.h), `${r.id} 搭档 ${entry.h} 已下架`);
+  for (const name of [...(f?.code?.extra || []), ...(f?.code?.missing || [])]) ok(heroNames.has(name), `${r.id} 阵容码引用非现役英雄 ${name}`);
   ok(ICONS[r.faction], `${r.id} 阵营图标`);
 }
 for (const [ban, v] of Object.entries(BANS)) {
@@ -85,7 +89,20 @@ const compsPath = path.join(D, 'data/comps.json');
 file('data/comps.json');
 const comps = existsSync(compsPath) ? JSON.parse(readFileSync(compsPath)) : { meta: {}, records: [] };
 const compsRaw = existsSync(compsPath) ? readFileSync(compsPath) : '';
-const heroNames = new Set(cards.heroes.map((c) => c.name));
+const retired = JSON.parse(readFileSync(path.join(ROOT, 'data/retired-heroes.json'), 'utf8'));
+const retiredByName = new Map(retired.map((h) => [h.name, h]));
+const listedRetired = new Map(Object.entries(comps.meta?.retiredHeroes || {}));
+const usedRetired = new Set();
+let nRetired = 0;
+for (const [name, img] of listedRetired) {
+  ok(!heroNames.has(name) && retiredByName.get(name)?.img === img && /^assets\/c\/[0-9a-f]{24}\.webp$/.test(img), `${name} 下架牌图不在归档表`);
+  file(img);
+}
+function heroInArchive(name) {
+  if (!listedRetired.has(name)) return false;
+  usedRetired.add(name);
+  return true;
+}
 const lordIcons = new Set(Object.keys(FACTS.lords));
 const knownMissingHeroes = new Set(comps.meta?.missing?.heroes || []);
 const seenCodes = new Set();
@@ -106,7 +123,14 @@ for (const r of comps.records) {
   ok(+rkCount === r.heroes.length, `${r.code} rosterKey 的英雄数对不上`);
   ok(rkIds.every((id, i) => !i || id >= rkIds[i - 1]), `${r.code} rosterKey 的 id 没升序`);
   ok(r.heroes.length >= 1, `${r.code} 没有英雄`);
-  for (const h of r.heroes) ok(heroNames.has(h), `${r.code} 英雄 ${h} 不在查牌库`);
+  let historical = false;
+  for (const h of r.heroes) {
+    if (heroInArchive(h)) {
+      historical = true;
+      ok(rkIds.includes(String(retiredByName.get(h)?.id)), `${r.code} 下架英雄 ${h} 的 id 被改写`);
+    } else ok(heroNames.has(h), `${r.code} 英雄 ${h} 不在查牌库或归档`);
+  }
+  if (historical) nRetired++;
   ok(r.lords.length >= 1, `${r.code} 没有棋手`);
   for (const l of r.lords) ok(lordIcons.has(l) || (comps.meta?.missing?.lords || []).includes(l), `${r.code} 棋手 ${l} 没有图标也没登记`);
   if (r.st) {
@@ -123,11 +147,11 @@ for (const r of comps.records) {
   for (const v of r.vars) {
     ok(v.add.length + v.rem.length >= 1, `${r.code} 变阵没有换人`);
     for (const h of v.add) {
-      ok(heroNames.has(h) || knownMissingHeroes.has(h), `${r.code} 变阵新增 ${h} 不在查牌库也没登记`);
+      ok(heroNames.has(h) || heroInArchive(h) || knownMissingHeroes.has(h), `${r.code} 变阵新增 ${h} 不在查牌库也没登记`);
       ok(!r.heroes.includes(h), `${r.code} 变阵新增 ${h} 本来就在阵容里`);
     }
     for (const h of v.rem) {
-      ok(heroNames.has(h) || knownMissingHeroes.has(h), `${r.code} 变阵移除 ${h} 不在查牌库也没登记`);
+      ok(heroNames.has(h) || heroInArchive(h) || knownMissingHeroes.has(h), `${r.code} 变阵移除 ${h} 不在查牌库也没登记`);
       ok(r.heroes.includes(h), `${r.code} 变阵移除 ${h} 不在阵容里`);
       ok(!v.add.includes(h), `${r.code} ${h} 同时新增和移除`);
     }
@@ -136,6 +160,8 @@ for (const r of comps.records) {
     if (v.m != null) ok(v.m > 1 && v.m < 7, `${r.code} 变阵平均名次越界`);
   }
 }
+ok(nRetired === comps.meta.withRetiredHeroes, 'meta.withRetiredHeroes 对不上');
+ok(usedRetired.size === listedRetired.size, 'meta.retiredHeroes 声明了未使用的牌');
 ok(nStats === comps.meta.withStats, 'meta.withStats 对不上');
 ok(nVars === comps.meta.withVariants, 'meta.withVariants 对不上');
 ok(nVarsTotal === comps.meta.variantsTotal, 'meta.variantsTotal 对不上');
