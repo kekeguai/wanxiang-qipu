@@ -1,0 +1,2497 @@
+{
+  "meta": {
+    "season": "S2",
+    "source": "datawxq.com",
+    "version": "v261210",
+    "statsScope": "allPlayers",
+    "gameType": "2",
+    "windowDays": 7,
+    "groupingMode": "rosterSimilarity",
+    "cardSnapshot": "20261210",
+    "discoveryKeys": [
+      "6|1061|1231|1271|1281|1411|1841",
+      "7|1011681|1561|1741|1891|1991|5051|5771",
+      "7|1311|1441|1461|1541|1751|5091|5131",
+      "4|1011681|1091|1791|5291",
+      "7|1051|1101|1121|1131|1211|5231|5241",
+      "6|1015061|1231|1241|1271|1521|5051",
+      "7|1011481|1011981|1015111|1091|1141|5011|5151",
+      "7|1761|5021|5081|5211|5301|5401|5421",
+      "7|1441|1541|1751|1931|5011|5071|5091",
+      "6|1011481|1011861|1211|1781|1801|5291",
+      "7|1011361|1011681|1441|1731|1991|5051|5091",
+      "6|1101|1121|1191|1201|1211|5231"
+    ],
+    "matchedKeys": [
+      "6|1061|1231|1271|1281|1411|1841",
+      "7|1011681|1561|1741|1891|1991|5051|5771",
+      "7|1311|1441|1461|1541|1751|5091|5131",
+      "4|1011681|1091|1791|5291",
+      "6|1015061|1231|1241|1271|1521|5051",
+      "7|1011481|1011981|1015111|1091|1141|5011|5151",
+      "7|1761|5021|5081|5211|5301|5401|5421",
+      "7|1441|1541|1751|1931|5011|5071|5091",
+      "7|1011361|1011681|1441|1731|1991|5051|5091",
+      "6|1101|1121|1191|1201|1211|5231"
+    ],
+    "excluded": [
+      {
+        "rosterKey": "6|1015061|1231|1241|1271|1521|5051",
+        "returnedKey": "7|1015061|1231|1241|1271|1521|1821|5051",
+        "reason": "response-roster-mismatch",
+        "observedAt": "2026-12-10T07:41:46.810Z"
+      },
+      {
+        "rosterKey": "7|1011361|1011681|1441|1731|1991|5051|5091",
+        "returnedKey": "7|1011361|1441|1731|1751|1991|5051|5091",
+        "reason": "response-roster-mismatch",
+        "observedAt": "2026-12-10T07:52:00.249Z"
+      }
+    ]
+  },
+  "specialVariantHeroes": [
+    {
+      "id": "1381",
+      "name": "王维",
+      "talentId": "636224"
+    }
+  ],
+  "rows": [
+    {
+      "rosterKey": "6|1061|1231|1271|1281|1411|1841",
+      "observedAt": "2026-12-10T07:54:39.293Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "6|1061|1231|1271|1281|1411|1841",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.1303,
+        "avgPlacement": 2.5989,
+        "count": 182,
+        "firstRate": 0.4121,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "6|1061|1231|1271|1281|1411|1841",
+        "rosterKey": "6|1061|1231|1271|1281|1411|1841",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.7143,
+        "variantCount": 20
+      },
+      "official": {
+        "rosterKey": "6|1061|1231|1271|1281|1411|1841",
+        "lineupCode": "76052709030597064",
+        "lordIds": [
+          "21"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_24.js",
+        "lastModified": "Thu, 10 Dec 2026 07:31:32 GMT"
+      },
+      "heroIds": [
+        "1061",
+        "1231",
+        "1271",
+        "1281",
+        "1411",
+        "1841"
+      ],
+      "variants": [
+        {
+          "lineupKey": "6|1061|1111|1271|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1111",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [
+            "1111"
+          ],
+          "removedIds": [
+            "1231"
+          ],
+          "count": 20,
+          "appearanceRate": 0.1099,
+          "avgPlacement": 3.85
+        },
+        {
+          "lineupKey": "6|1061|1271|1281|1411|1841|1901",
+          "heroIds": [
+            "1061",
+            "1271",
+            "1281",
+            "1411",
+            "1841",
+            "1901"
+          ],
+          "addedIds": [
+            "1901"
+          ],
+          "removedIds": [
+            "1231"
+          ],
+          "count": 18,
+          "appearanceRate": 0.0989,
+          "avgPlacement": 2.6111
+        },
+        {
+          "lineupKey": "5|1061|1271|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1231"
+          ],
+          "count": 14,
+          "appearanceRate": 0.0769,
+          "avgPlacement": 3.8571
+        },
+        {
+          "lineupKey": "7|1061|1231|1241|1271|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1241",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [
+            "1241"
+          ],
+          "removedIds": [],
+          "count": 14,
+          "appearanceRate": 0.0769,
+          "avgPlacement": 2.3571
+        },
+        {
+          "lineupKey": "7|1061|1231|1271|1281|1411|1461|1841",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1461",
+            "1841"
+          ],
+          "addedIds": [
+            "1461"
+          ],
+          "removedIds": [],
+          "count": 10,
+          "appearanceRate": 0.0549,
+          "avgPlacement": 1.7
+        },
+        {
+          "lineupKey": "5|1231|1271|1281|1411|1841",
+          "heroIds": [
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1061"
+          ],
+          "count": 9,
+          "appearanceRate": 0.0495,
+          "avgPlacement": 1.4444
+        },
+        {
+          "lineupKey": "7|1061|1231|1271|1281|1411|1841|1901",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1841",
+            "1901"
+          ],
+          "addedIds": [
+            "1901"
+          ],
+          "removedIds": [],
+          "count": 8,
+          "appearanceRate": 0.044,
+          "avgPlacement": 2.625
+        },
+        {
+          "lineupKey": "6|1061|1071|1271|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1071",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [
+            "1071"
+          ],
+          "removedIds": [
+            "1231"
+          ],
+          "count": 6,
+          "appearanceRate": 0.033,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "6|1061|1241|1271|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1241",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [
+            "1241"
+          ],
+          "removedIds": [
+            "1231"
+          ],
+          "count": 6,
+          "appearanceRate": 0.033,
+          "avgPlacement": 4.8333
+        },
+        {
+          "lineupKey": "6|1061|1271|1281|1411|1461|1841",
+          "heroIds": [
+            "1061",
+            "1271",
+            "1281",
+            "1411",
+            "1461",
+            "1841"
+          ],
+          "addedIds": [
+            "1461"
+          ],
+          "removedIds": [
+            "1231"
+          ],
+          "count": 6,
+          "appearanceRate": 0.033,
+          "avgPlacement": 2.8333
+        },
+        {
+          "lineupKey": "7|1061|1111|1231|1271|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1111",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [
+            "1111"
+          ],
+          "removedIds": [],
+          "count": 6,
+          "appearanceRate": 0.033,
+          "avgPlacement": 1.6667
+        },
+        {
+          "lineupKey": "6|1061|1231|1271|1281|1411|1901",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1901"
+          ],
+          "addedIds": [
+            "1901"
+          ],
+          "removedIds": [
+            "1841"
+          ],
+          "count": 4,
+          "appearanceRate": 0.022,
+          "avgPlacement": 1.75
+        },
+        {
+          "lineupKey": "6|1231|1241|1271|1281|1411|1841",
+          "heroIds": [
+            "1231",
+            "1241",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [
+            "1241"
+          ],
+          "removedIds": [
+            "1061"
+          ],
+          "count": 4,
+          "appearanceRate": 0.022,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "7|1061|1231|1271|1281|1411|1751|1841",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1751",
+            "1841"
+          ],
+          "addedIds": [
+            "1751"
+          ],
+          "removedIds": [],
+          "count": 4,
+          "appearanceRate": 0.022,
+          "avgPlacement": 1.5
+        },
+        {
+          "lineupKey": "6|1061|1231|1271|1411|1841|1901",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1411",
+            "1841",
+            "1901"
+          ],
+          "addedIds": [
+            "1901"
+          ],
+          "removedIds": [
+            "1281"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0165,
+          "avgPlacement": 1
+        },
+        {
+          "lineupKey": "7|1061|1071|1231|1271|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1071",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [
+            "1071"
+          ],
+          "removedIds": [],
+          "count": 3,
+          "appearanceRate": 0.0165,
+          "avgPlacement": 2.3333
+        },
+        {
+          "lineupKey": "5|1061|1231|1271|1281|1411",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1281",
+            "1411"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1841"
+          ],
+          "count": 2,
+          "appearanceRate": 0.011,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "5|1061|1231|1281|1411|1841",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1281",
+            "1411",
+            "1841"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1271"
+          ],
+          "count": 2,
+          "appearanceRate": 0.011,
+          "avgPlacement": 1
+        },
+        {
+          "lineupKey": "7|1061|1231|1271|1281|1411|1841|1911",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1841",
+            "1911"
+          ],
+          "addedIds": [
+            "1911"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.011,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "7|1061|1231|1271|1281|1411|1841|5081",
+          "heroIds": [
+            "1061",
+            "1231",
+            "1271",
+            "1281",
+            "1411",
+            "1841",
+            "5081"
+          ],
+          "addedIds": [
+            "5081"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.011,
+          "avgPlacement": 3.5
+        }
+      ]
+    },
+    {
+      "rosterKey": "7|1011681|1561|1741|1891|1991|5051|5771",
+      "observedAt": "2026-12-10T07:35:06.559Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1011681|1561|1741|1891|1991|5051|5771",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.0957,
+        "avgPlacement": 2.0375,
+        "count": 80,
+        "firstRate": 0.3375,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1011681|1561|1741|1891|1991|5051|5771",
+        "rosterKey": "7|1011681|1561|1741|1891|1991|5051|5771",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.9,
+        "variantCount": 10
+      },
+      "official": {
+        "rosterKey": "7|1011681|1561|1741|1891|1991|5051|5771",
+        "lineupCode": "20001",
+        "lordIds": [
+          "50"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_3.js",
+        "lastModified": "Thu, 10 Dec 2026 07:21:04 GMT"
+      },
+      "heroIds": [
+        "1011681",
+        "1561",
+        "1741",
+        "1891",
+        "1991",
+        "5051",
+        "5771"
+      ],
+      "variants": [
+        {
+          "lineupKey": "7|1561|1741|1891|1991|5051|5401|5771",
+          "heroIds": [
+            "1561",
+            "1741",
+            "1891",
+            "1991",
+            "5051",
+            "5401",
+            "5771"
+          ],
+          "addedIds": [
+            "5401"
+          ],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 14,
+          "appearanceRate": 0.175,
+          "avgPlacement": 1.7143
+        },
+        {
+          "lineupKey": "7|1015061|1561|1741|1891|1991|5051|5771",
+          "heroIds": [
+            "1015061",
+            "1561",
+            "1741",
+            "1891",
+            "1991",
+            "5051",
+            "5771"
+          ],
+          "addedIds": [
+            "1015061"
+          ],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 12,
+          "appearanceRate": 0.15,
+          "avgPlacement": 2.0833
+        },
+        {
+          "lineupKey": "7|1561|1741|1751|1891|1991|5051|5771",
+          "heroIds": [
+            "1561",
+            "1741",
+            "1751",
+            "1891",
+            "1991",
+            "5051",
+            "5771"
+          ],
+          "addedIds": [
+            "1751"
+          ],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 11,
+          "appearanceRate": 0.1375,
+          "avgPlacement": 1.7273
+        },
+        {
+          "lineupKey": "6|1561|1741|1891|1991|5051|5771",
+          "heroIds": [
+            "1561",
+            "1741",
+            "1891",
+            "1991",
+            "5051",
+            "5771"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 7,
+          "appearanceRate": 0.0875,
+          "avgPlacement": 2.5714
+        },
+        {
+          "lineupKey": "7|1011681|1561|1781|1891|1991|5051|5151",
+          "heroIds": [
+            "1011681",
+            "1561",
+            "1781",
+            "1891",
+            "1991",
+            "5051",
+            "5151"
+          ],
+          "addedIds": [
+            "1781",
+            "5151"
+          ],
+          "removedIds": [
+            "1741",
+            "5771"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0375,
+          "avgPlacement": 1
+        },
+        {
+          "lineupKey": "7|1521|1561|1741|1891|1991|5051|5771",
+          "heroIds": [
+            "1521",
+            "1561",
+            "1741",
+            "1891",
+            "1991",
+            "5051",
+            "5771"
+          ],
+          "addedIds": [
+            "1521"
+          ],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0375,
+          "avgPlacement": 1.6667
+        },
+        {
+          "lineupKey": "7|1351|1561|1741|1891|1991|5051|5771",
+          "heroIds": [
+            "1351",
+            "1561",
+            "1741",
+            "1891",
+            "1991",
+            "5051",
+            "5771"
+          ],
+          "addedIds": [
+            "1351"
+          ],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 2,
+          "appearanceRate": 0.025,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "7|1561|1741|1871|1891|1991|5051|5771",
+          "heroIds": [
+            "1561",
+            "1741",
+            "1871",
+            "1891",
+            "1991",
+            "5051",
+            "5771"
+          ],
+          "addedIds": [
+            "1871"
+          ],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 2,
+          "appearanceRate": 0.025,
+          "avgPlacement": 3.5
+        },
+        {
+          "lineupKey": "7|1561|1741|1891|1991|5051|5171|5771",
+          "heroIds": [
+            "1561",
+            "1741",
+            "1891",
+            "1991",
+            "5051",
+            "5171",
+            "5771"
+          ],
+          "addedIds": [
+            "5171"
+          ],
+          "removedIds": [
+            "1011681"
+          ],
+          "count": 2,
+          "appearanceRate": 0.025,
+          "avgPlacement": 3
+        },
+        {
+          "lineupKey": "8|1011681|1015061|1561|1741|1891|1991|5051|5771",
+          "heroIds": [
+            "1011681",
+            "1015061",
+            "1561",
+            "1741",
+            "1891",
+            "1991",
+            "5051",
+            "5771"
+          ],
+          "addedIds": [
+            "1015061"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.025,
+          "avgPlacement": 1
+        }
+      ]
+    },
+    {
+      "rosterKey": "7|1311|1441|1461|1541|1751|5091|5131",
+      "observedAt": "2026-12-10T07:37:03.975Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1311|1441|1461|1541|1751|5091|5131",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.1352,
+        "avgPlacement": 2.9027,
+        "count": 113,
+        "firstRate": 0.2124,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1311|1441|1461|1541|1751|5091|5131",
+        "rosterKey": "7|1311|1441|1461|1541|1751|5091|5131",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.708,
+        "variantCount": 23
+      },
+      "official": {
+        "rosterKey": "7|1311|1441|1461|1541|1751|5091|5131",
+        "lineupCode": "45661589901494282",
+        "lordIds": [
+          "43"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_16.js",
+        "lastModified": "Thu, 10 Dec 2026 07:31:21 GMT"
+      },
+      "heroIds": [
+        "1311",
+        "1441",
+        "1461",
+        "1541",
+        "1751",
+        "5091",
+        "5131"
+      ],
+      "variants": [
+        {
+          "lineupKey": "6|1311|1441|1541|1751|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1541",
+            "1751",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1461"
+          ],
+          "count": 11,
+          "appearanceRate": 0.0973,
+          "avgPlacement": 2.5455
+        },
+        {
+          "lineupKey": "7|1011361|1311|1441|1461|1541|1751|5131",
+          "heroIds": [
+            "1011361",
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5131"
+          ],
+          "addedIds": [
+            "1011361"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 6,
+          "appearanceRate": 0.0531,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "7|1011361|1311|1441|1541|1751|5091|5131",
+          "heroIds": [
+            "1011361",
+            "1311",
+            "1441",
+            "1541",
+            "1751",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1011361"
+          ],
+          "removedIds": [
+            "1461"
+          ],
+          "count": 6,
+          "appearanceRate": 0.0531,
+          "avgPlacement": 3.5
+        },
+        {
+          "lineupKey": "7|1311|1441|1461|1541|1751|5071|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5071",
+            "5131"
+          ],
+          "addedIds": [
+            "5071"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 6,
+          "appearanceRate": 0.0531,
+          "avgPlacement": 3.1667
+        },
+        {
+          "lineupKey": "7|1311|1331|1441|1541|1751|5091|5131",
+          "heroIds": [
+            "1311",
+            "1331",
+            "1441",
+            "1541",
+            "1751",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1331"
+          ],
+          "removedIds": [
+            "1461"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0354,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "7|1311|1441|1541|1751|1931|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1931"
+          ],
+          "removedIds": [
+            "1461"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0354,
+          "avgPlacement": 5
+        },
+        {
+          "lineupKey": "7|1011361|1311|1441|1461|1541|5091|5131",
+          "heroIds": [
+            "1011361",
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1011361"
+          ],
+          "removedIds": [
+            "1751"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0265,
+          "avgPlacement": 3.6667
+        },
+        {
+          "lineupKey": "7|1311|1441|1461|1541|5071|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "5071",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "5071"
+          ],
+          "removedIds": [
+            "1751"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0265,
+          "avgPlacement": 3
+        },
+        {
+          "lineupKey": "7|1311|1441|1541|1731|1751|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1541",
+            "1731",
+            "1751",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1731"
+          ],
+          "removedIds": [
+            "1461"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0265,
+          "avgPlacement": 2.6667
+        },
+        {
+          "lineupKey": "7|1441|1461|1541|1751|5071|5091|5131",
+          "heroIds": [
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5071",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "5071"
+          ],
+          "removedIds": [
+            "1311"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0265,
+          "avgPlacement": 3.3333
+        },
+        {
+          "lineupKey": "7|1011361|1441|1461|1541|1751|5091|5131",
+          "heroIds": [
+            "1011361",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1011361"
+          ],
+          "removedIds": [
+            "1311"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 3
+        },
+        {
+          "lineupKey": "7|1011361|1441|1541|1751|1941|5091|5131",
+          "heroIds": [
+            "1011361",
+            "1441",
+            "1541",
+            "1751",
+            "1941",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1011361",
+            "1941"
+          ],
+          "removedIds": [
+            "1311",
+            "1461"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 4.5
+        },
+        {
+          "lineupKey": "7|1011481|1311|1441|1541|1751|5091|5131",
+          "heroIds": [
+            "1011481",
+            "1311",
+            "1441",
+            "1541",
+            "1751",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1011481"
+          ],
+          "removedIds": [
+            "1461"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "7|1011861|1311|1441|1541|1731|5091|5131",
+          "heroIds": [
+            "1011861",
+            "1311",
+            "1441",
+            "1541",
+            "1731",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1011861",
+            "1731"
+          ],
+          "removedIds": [
+            "1461",
+            "1751"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 4.5
+        },
+        {
+          "lineupKey": "7|1311|1381|1441|1461|1541|1751|5131",
+          "heroIds": [
+            "1311",
+            "1381",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5131"
+          ],
+          "addedIds": [
+            "1381"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "7|1311|1441|1461|1541|1731|1751|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "1731",
+            "1751",
+            "5131"
+          ],
+          "addedIds": [
+            "1731"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "7|1311|1441|1461|1541|1751|5011|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5011",
+            "5131"
+          ],
+          "addedIds": [
+            "5011"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "7|1311|1441|1541|1751|5071|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1541",
+            "1751",
+            "5071",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "5071"
+          ],
+          "removedIds": [
+            "1461"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 4.5
+        },
+        {
+          "lineupKey": "7|1331|1441|1541|1731|1751|5091|5131",
+          "heroIds": [
+            "1331",
+            "1441",
+            "1541",
+            "1731",
+            "1751",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1331",
+            "1731"
+          ],
+          "removedIds": [
+            "1311",
+            "1461"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 5
+        },
+        {
+          "lineupKey": "7|1441|1461|1541|1751|1931|5091|5131",
+          "heroIds": [
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "1931",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1931"
+          ],
+          "removedIds": [
+            "1311"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "8|1311|1441|1461|1541|1751|1931|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "1931",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "1931"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 1.5
+        },
+        {
+          "lineupKey": "8|1311|1441|1461|1541|1751|5011|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5011",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "5011"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 1.5
+        },
+        {
+          "lineupKey": "8|1311|1441|1461|1541|1751|5071|5091|5131",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1461",
+            "1541",
+            "1751",
+            "5071",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "5071"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.0177,
+          "avgPlacement": 3
+        }
+      ]
+    },
+    {
+      "rosterKey": "4|1011681|1091|1791|5291",
+      "observedAt": "2026-12-10T07:36:07.877Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "4|1011681|1091|1791|5291",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.0873,
+        "avgPlacement": 4.1744,
+        "count": 86,
+        "firstRate": 0.0698,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "4|1011681|1091|1791|5291",
+        "rosterKey": "4|1011681|1091|1791|5291",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.2674,
+        "variantCount": 7
+      },
+      "official": {
+        "rosterKey": "4|1011681|1091|1791|5291",
+        "lineupCode": "20026",
+        "lordIds": [
+          "24"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_1.js",
+        "lastModified": "Thu, 10 Dec 2026 07:31:01 GMT"
+      },
+      "heroIds": [
+        "1011681",
+        "1091",
+        "1791",
+        "5291"
+      ],
+      "variants": [
+        {
+          "lineupKey": "3|1011681|1091|5291",
+          "heroIds": [
+            "1011681",
+            "1091",
+            "5291"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1791"
+          ],
+          "count": 8,
+          "appearanceRate": 0.093,
+          "avgPlacement": 5.375
+        },
+        {
+          "lineupKey": "5|1011681|1011861|1091|1791|5291",
+          "heroIds": [
+            "1011681",
+            "1011861",
+            "1091",
+            "1791",
+            "5291"
+          ],
+          "addedIds": [
+            "1011861"
+          ],
+          "removedIds": [],
+          "count": 7,
+          "appearanceRate": 0.0814,
+          "avgPlacement": 4.4286
+        },
+        {
+          "lineupKey": "5|1011681|1091|1791|5211|5291",
+          "heroIds": [
+            "1011681",
+            "1091",
+            "1791",
+            "5211",
+            "5291"
+          ],
+          "addedIds": [
+            "5211"
+          ],
+          "removedIds": [],
+          "count": 5,
+          "appearanceRate": 0.0581,
+          "avgPlacement": 3.4
+        },
+        {
+          "lineupKey": "5|1011681|1091|1751|1791|5291",
+          "heroIds": [
+            "1011681",
+            "1091",
+            "1751",
+            "1791",
+            "5291"
+          ],
+          "addedIds": [
+            "1751"
+          ],
+          "removedIds": [],
+          "count": 4,
+          "appearanceRate": 0.0465,
+          "avgPlacement": 3
+        },
+        {
+          "lineupKey": "5|1011681|1091|1791|5241|5291",
+          "heroIds": [
+            "1011681",
+            "1091",
+            "1791",
+            "5241",
+            "5291"
+          ],
+          "addedIds": [
+            "5241"
+          ],
+          "removedIds": [],
+          "count": 4,
+          "appearanceRate": 0.0465,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "5|1011681|1091|1161|1791|5291",
+          "heroIds": [
+            "1011681",
+            "1091",
+            "1161",
+            "1791",
+            "5291"
+          ],
+          "addedIds": [
+            "1161"
+          ],
+          "removedIds": [],
+          "count": 3,
+          "appearanceRate": 0.0349,
+          "avgPlacement": 3.3333
+        },
+        {
+          "lineupKey": "3|1011681|1791|5291",
+          "heroIds": [
+            "1011681",
+            "1791",
+            "5291"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1091"
+          ],
+          "count": 1,
+          "appearanceRate": 0.0116,
+          "avgPlacement": 2
+        }
+      ]
+    },
+    {
+      "rosterKey": "7|1011481|1011981|1015111|1091|1141|5011|5151",
+      "observedAt": "2026-12-10T07:48:52.047Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1011481|1011981|1015111|1091|1141|5011|5151",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.0387,
+        "avgPlacement": 3.7963,
+        "count": 54,
+        "firstRate": 0.0741,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1011481|1011981|1015111|1091|1141|5011|5151",
+        "rosterKey": "7|1011481|1011981|1015111|1091|1141|5011|5151",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.463,
+        "variantCount": 6
+      },
+      "official": {
+        "rosterKey": "7|1011481|1011981|1015111|1091|1141|5011|5151",
+        "lineupCode": "20067",
+        "lordIds": [
+          "20"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_1.js",
+        "lastModified": "Thu, 10 Dec 2026 07:31:01 GMT"
+      },
+      "heroIds": [
+        "1011481",
+        "1011981",
+        "1015111",
+        "1091",
+        "1141",
+        "5011",
+        "5151"
+      ],
+      "variants": [
+        {
+          "lineupKey": "7|1011481|1011681|1011981|1015111|1091|5011|5151",
+          "heroIds": [
+            "1011481",
+            "1011681",
+            "1011981",
+            "1015111",
+            "1091",
+            "5011",
+            "5151"
+          ],
+          "addedIds": [
+            "1011681"
+          ],
+          "removedIds": [
+            "1141"
+          ],
+          "count": 9,
+          "appearanceRate": 0.1667,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "7|1011481|1011681|1011861|1011981|1015111|1091|5151",
+          "heroIds": [
+            "1011481",
+            "1011681",
+            "1011861",
+            "1011981",
+            "1015111",
+            "1091",
+            "5151"
+          ],
+          "addedIds": [
+            "1011681",
+            "1011861"
+          ],
+          "removedIds": [
+            "1141",
+            "5011"
+          ],
+          "count": 5,
+          "appearanceRate": 0.0926,
+          "avgPlacement": 3.6
+        },
+        {
+          "lineupKey": "6|1011981|1015111|1091|1141|5011|5151",
+          "heroIds": [
+            "1011981",
+            "1015111",
+            "1091",
+            "1141",
+            "5011",
+            "5151"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1011481"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0741,
+          "avgPlacement": 5.25
+        },
+        {
+          "lineupKey": "6|1011481|1011981|1015111|1091|5011|5151",
+          "heroIds": [
+            "1011481",
+            "1011981",
+            "1015111",
+            "1091",
+            "5011",
+            "5151"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1141"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0556,
+          "avgPlacement": 4.3333
+        },
+        {
+          "lineupKey": "6|1011481|1015111|1091|1141|5011|5151",
+          "heroIds": [
+            "1011481",
+            "1015111",
+            "1091",
+            "1141",
+            "5011",
+            "5151"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1011981"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0556,
+          "avgPlacement": 5
+        },
+        {
+          "lineupKey": "7|1011481|1011861|1015111|1091|1141|5011|5151",
+          "heroIds": [
+            "1011481",
+            "1011861",
+            "1015111",
+            "1091",
+            "1141",
+            "5011",
+            "5151"
+          ],
+          "addedIds": [
+            "1011861"
+          ],
+          "removedIds": [
+            "1011981"
+          ],
+          "count": 2,
+          "appearanceRate": 0.037,
+          "avgPlacement": 4
+        }
+      ]
+    },
+    {
+      "rosterKey": "7|1761|5021|5081|5211|5301|5401|5421",
+      "observedAt": "2026-12-10T07:56:38.185Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1761|5021|5081|5211|5301|5401|5421",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.0465,
+        "avgPlacement": 2.8615,
+        "count": 65,
+        "firstRate": 0.1846,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1761|5021|5081|5211|5301|5401|5421",
+        "rosterKey": "7|1761|5021|5081|5211|5301|5401|5421",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.6923,
+        "variantCount": 6
+      },
+      "official": {
+        "rosterKey": "7|1761|5021|5081|5211|5301|5401|5421",
+        "lineupCode": "20034",
+        "lordIds": [
+          "31"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_2.js",
+        "lastModified": "Thu, 10 Dec 2026 07:21:03 GMT"
+      },
+      "heroIds": [
+        "1761",
+        "5021",
+        "5081",
+        "5211",
+        "5301",
+        "5401",
+        "5421"
+      ],
+      "variants": [
+        {
+          "lineupKey": "7|1161|1761|5081|5211|5301|5401|5421",
+          "heroIds": [
+            "1161",
+            "1761",
+            "5081",
+            "5211",
+            "5301",
+            "5401",
+            "5421"
+          ],
+          "addedIds": [
+            "1161"
+          ],
+          "removedIds": [
+            "5021"
+          ],
+          "count": 7,
+          "appearanceRate": 0.1077,
+          "avgPlacement": 2.8571
+        },
+        {
+          "lineupKey": "8|1161|1761|5021|5081|5211|5301|5401|5421",
+          "heroIds": [
+            "1161",
+            "1761",
+            "5021",
+            "5081",
+            "5211",
+            "5301",
+            "5401",
+            "5421"
+          ],
+          "addedIds": [
+            "1161"
+          ],
+          "removedIds": [],
+          "count": 4,
+          "appearanceRate": 0.0615,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "5|1761|5081|5211|5301|5421",
+          "heroIds": [
+            "1761",
+            "5081",
+            "5211",
+            "5301",
+            "5421"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "5021",
+            "5401"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0462,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "6|1761|5081|5211|5301|5401|5421",
+          "heroIds": [
+            "1761",
+            "5081",
+            "5211",
+            "5301",
+            "5401",
+            "5421"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "5021"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0462,
+          "avgPlacement": 1
+        },
+        {
+          "lineupKey": "7|1751|1761|5081|5211|5301|5401|5421",
+          "heroIds": [
+            "1751",
+            "1761",
+            "5081",
+            "5211",
+            "5301",
+            "5401",
+            "5421"
+          ],
+          "addedIds": [
+            "1751"
+          ],
+          "removedIds": [
+            "5021"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0462,
+          "avgPlacement": 2.6667
+        },
+        {
+          "lineupKey": "7|1761|5081|5211|5301|5341|5401|5421",
+          "heroIds": [
+            "1761",
+            "5081",
+            "5211",
+            "5301",
+            "5341",
+            "5401",
+            "5421"
+          ],
+          "addedIds": [
+            "5341"
+          ],
+          "removedIds": [
+            "5021"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0462,
+          "avgPlacement": 4.3333
+        }
+      ]
+    },
+    {
+      "rosterKey": "7|1441|1541|1751|1931|5011|5071|5091",
+      "observedAt": "2026-12-10T07:50:20.895Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1441|1541|1751|1931|5011|5071|5091",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.0675,
+        "avgPlacement": 2.5316,
+        "count": 79,
+        "firstRate": 0.2658,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "7|1441|1541|1751|1931|5011|5071|5091",
+        "rosterKey": "7|1441|1541|1751|1931|5011|5071|5091",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.7468,
+        "variantCount": 19
+      },
+      "official": {
+        "rosterKey": "7|1441|1541|1751|1931|5011|5071|5091",
+        "lineupCode": "625593627730952",
+        "lordIds": [
+          "20"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_19.js",
+        "lastModified": "Thu, 10 Dec 2026 07:31:25 GMT"
+      },
+      "heroIds": [
+        "1441",
+        "1541",
+        "1751",
+        "1931",
+        "5011",
+        "5071",
+        "5091"
+      ],
+      "variants": [
+        {
+          "lineupKey": "7|1441|1541|1751|1931|5071|5091|5131",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5071",
+            "5091",
+            "5131"
+          ],
+          "addedIds": [
+            "5131"
+          ],
+          "removedIds": [
+            "5011"
+          ],
+          "count": 6,
+          "appearanceRate": 0.0759,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "7|1311|1541|1731|1751|1931|5071|5091",
+          "heroIds": [
+            "1311",
+            "1541",
+            "1731",
+            "1751",
+            "1931",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1311",
+            "1731"
+          ],
+          "removedIds": [
+            "1441",
+            "5011"
+          ],
+          "count": 5,
+          "appearanceRate": 0.0633,
+          "avgPlacement": 1.8
+        },
+        {
+          "lineupKey": "7|1011361|1441|1751|1931|5011|5071|5091",
+          "heroIds": [
+            "1011361",
+            "1441",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1011361"
+          ],
+          "removedIds": [
+            "1541"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0506,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "7|1441|1541|1731|1751|1931|5071|5091",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1731",
+            "1751",
+            "1931",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1731"
+          ],
+          "removedIds": [
+            "5011"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0506,
+          "avgPlacement": 2.75
+        },
+        {
+          "lineupKey": "7|1541|1731|1751|1931|5011|5071|5091",
+          "heroIds": [
+            "1541",
+            "1731",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1731"
+          ],
+          "removedIds": [
+            "1441"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0506,
+          "avgPlacement": 3.5
+        },
+        {
+          "lineupKey": "6|1441|1751|1931|5011|5071|5091",
+          "heroIds": [
+            "1441",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1541"
+          ],
+          "count": 3,
+          "appearanceRate": 0.038,
+          "avgPlacement": 2.6667
+        },
+        {
+          "lineupKey": "7|1011361|1441|1541|1751|1931|5071|5091",
+          "heroIds": [
+            "1011361",
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1011361"
+          ],
+          "removedIds": [
+            "5011"
+          ],
+          "count": 3,
+          "appearanceRate": 0.038,
+          "avgPlacement": 2.6667
+        },
+        {
+          "lineupKey": "7|1441|1541|1731|1751|5011|5071|5091",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1731",
+            "1751",
+            "5011",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1731"
+          ],
+          "removedIds": [
+            "1931"
+          ],
+          "count": 3,
+          "appearanceRate": 0.038,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "7|1441|1541|1751|1931|5011|5071|5131",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5131"
+          ],
+          "addedIds": [
+            "5131"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 3,
+          "appearanceRate": 0.038,
+          "avgPlacement": 3.6667
+        },
+        {
+          "lineupKey": "7|1441|1541|1751|1931|5071|5091|5211",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5071",
+            "5091",
+            "5211"
+          ],
+          "addedIds": [
+            "5211"
+          ],
+          "removedIds": [
+            "5011"
+          ],
+          "count": 3,
+          "appearanceRate": 0.038,
+          "avgPlacement": 2.6667
+        },
+        {
+          "lineupKey": "7|1011361|1441|1751|1931|5071|5091|5211",
+          "heroIds": [
+            "1011361",
+            "1441",
+            "1751",
+            "1931",
+            "5071",
+            "5091",
+            "5211"
+          ],
+          "addedIds": [
+            "1011361",
+            "5211"
+          ],
+          "removedIds": [
+            "1541",
+            "5011"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "7|1011861|1441|1541|1751|1931|5071|5091",
+          "heroIds": [
+            "1011861",
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1011861"
+          ],
+          "removedIds": [
+            "5011"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "7|1311|1441|1541|1751|1931|5011|5071",
+          "heroIds": [
+            "1311",
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5011",
+            "5071"
+          ],
+          "addedIds": [
+            "1311"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "7|1441|1541|1731|1751|1931|5011|5071",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1731",
+            "1751",
+            "1931",
+            "5011",
+            "5071"
+          ],
+          "addedIds": [
+            "1731"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "7|1441|1541|1751|1931|5011|5071|5211",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5211"
+          ],
+          "addedIds": [
+            "5211"
+          ],
+          "removedIds": [
+            "5091"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 2
+        },
+        {
+          "lineupKey": "7|1541|1751|1931|1941|5011|5071|5091",
+          "heroIds": [
+            "1541",
+            "1751",
+            "1931",
+            "1941",
+            "5011",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1941"
+          ],
+          "removedIds": [
+            "1441"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 3.5
+        },
+        {
+          "lineupKey": "7|1541|1751|1931|5011|5071|5091|5171",
+          "heroIds": [
+            "1541",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5091",
+            "5171"
+          ],
+          "addedIds": [
+            "5171"
+          ],
+          "removedIds": [
+            "1441"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "8|1011861|1441|1541|1751|1931|5011|5071|5091",
+          "heroIds": [
+            "1011861",
+            "1441",
+            "1541",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1011861"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 1.5
+        },
+        {
+          "lineupKey": "8|1441|1541|1731|1751|1931|5011|5071|5091",
+          "heroIds": [
+            "1441",
+            "1541",
+            "1731",
+            "1751",
+            "1931",
+            "5011",
+            "5071",
+            "5091"
+          ],
+          "addedIds": [
+            "1731"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.0253,
+          "avgPlacement": 1.5
+        }
+      ]
+    },
+    {
+      "rosterKey": "6|1101|1121|1191|1201|1211|5231",
+      "observedAt": "2026-12-10T07:53:51.769Z",
+      "query": {
+        "gameType": "2",
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "6|1101|1121|1191|1201|1211|5231",
+        "minimumCount": 1,
+        "page": 1,
+        "pageSize": 12,
+        "time": 7,
+        "version": "v261210"
+      },
+      "stats": {
+        "appearanceRate": 0.0667,
+        "avgPlacement": 3.0256,
+        "count": 78,
+        "firstRate": 0.2692,
+        "groupingMode": "rosterSimilarity",
+        "lineupKey": "6|1101|1121|1191|1201|1211|5231",
+        "rosterKey": "6|1101|1121|1191|1201|1211|5231",
+        "statisticsScope": "allPlayers",
+        "top3Rate": 0.5897,
+        "variantCount": 13
+      },
+      "official": {
+        "rosterKey": "6|1101|1121|1191|1201|1211|5231",
+        "lineupCode": "49602239575429136",
+        "lordIds": [
+          "10"
+        ],
+        "source": "https://game.gtimg.cn/images/amside/ide_timer/598252_oslineupbyrecommend_pro_16.js",
+        "lastModified": "Thu, 10 Dec 2026 07:31:21 GMT"
+      },
+      "heroIds": [
+        "1101",
+        "1121",
+        "1191",
+        "1201",
+        "1211",
+        "5231"
+      ],
+      "variants": [
+        {
+          "lineupKey": "7|1051|1101|1121|1191|1201|1211|5231",
+          "heroIds": [
+            "1051",
+            "1101",
+            "1121",
+            "1191",
+            "1201",
+            "1211",
+            "5231"
+          ],
+          "addedIds": [
+            "1051"
+          ],
+          "removedIds": [],
+          "count": 9,
+          "appearanceRate": 0.1154,
+          "avgPlacement": 4.2222
+        },
+        {
+          "lineupKey": "7|1101|1121|1191|1201|1211|5231|5251",
+          "heroIds": [
+            "1101",
+            "1121",
+            "1191",
+            "1201",
+            "1211",
+            "5231",
+            "5251"
+          ],
+          "addedIds": [
+            "5251"
+          ],
+          "removedIds": [],
+          "count": 9,
+          "appearanceRate": 0.1154,
+          "avgPlacement": 1.4444
+        },
+        {
+          "lineupKey": "7|1101|1121|1191|1201|1211|1751|5231",
+          "heroIds": [
+            "1101",
+            "1121",
+            "1191",
+            "1201",
+            "1211",
+            "1751",
+            "5231"
+          ],
+          "addedIds": [
+            "1751"
+          ],
+          "removedIds": [],
+          "count": 7,
+          "appearanceRate": 0.0897,
+          "avgPlacement": 1.8571
+        },
+        {
+          "lineupKey": "6|1011481|1101|1191|1201|1211|5231",
+          "heroIds": [
+            "1011481",
+            "1101",
+            "1191",
+            "1201",
+            "1211",
+            "5231"
+          ],
+          "addedIds": [
+            "1011481"
+          ],
+          "removedIds": [
+            "1121"
+          ],
+          "count": 6,
+          "appearanceRate": 0.0769,
+          "avgPlacement": 3.5
+        },
+        {
+          "lineupKey": "6|1101|1191|1201|1211|1781|5231",
+          "heroIds": [
+            "1101",
+            "1191",
+            "1201",
+            "1211",
+            "1781",
+            "5231"
+          ],
+          "addedIds": [
+            "1781"
+          ],
+          "removedIds": [
+            "1121"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0513,
+          "avgPlacement": 2.75
+        },
+        {
+          "lineupKey": "6|1101|1191|1201|1211|5081|5231",
+          "heroIds": [
+            "1101",
+            "1191",
+            "1201",
+            "1211",
+            "5081",
+            "5231"
+          ],
+          "addedIds": [
+            "5081"
+          ],
+          "removedIds": [
+            "1121"
+          ],
+          "count": 4,
+          "appearanceRate": 0.0513,
+          "avgPlacement": 3.25
+        },
+        {
+          "lineupKey": "7|1101|1121|1131|1191|1201|1211|5231",
+          "heroIds": [
+            "1101",
+            "1121",
+            "1131",
+            "1191",
+            "1201",
+            "1211",
+            "5231"
+          ],
+          "addedIds": [
+            "1131"
+          ],
+          "removedIds": [],
+          "count": 4,
+          "appearanceRate": 0.0513,
+          "avgPlacement": 4.5
+        },
+        {
+          "lineupKey": "6|1051|1101|1191|1201|1211|5231",
+          "heroIds": [
+            "1051",
+            "1101",
+            "1191",
+            "1201",
+            "1211",
+            "5231"
+          ],
+          "addedIds": [
+            "1051"
+          ],
+          "removedIds": [
+            "1121"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0385,
+          "avgPlacement": 5.3333
+        },
+        {
+          "lineupKey": "6|1101|1191|1201|1211|5231|5251",
+          "heroIds": [
+            "1101",
+            "1191",
+            "1201",
+            "1211",
+            "5231",
+            "5251"
+          ],
+          "addedIds": [
+            "5251"
+          ],
+          "removedIds": [
+            "1121"
+          ],
+          "count": 3,
+          "appearanceRate": 0.0385,
+          "avgPlacement": 3
+        },
+        {
+          "lineupKey": "7|1101|1121|1191|1201|1211|1391|5231",
+          "heroIds": [
+            "1101",
+            "1121",
+            "1191",
+            "1201",
+            "1211",
+            "1391",
+            "5231"
+          ],
+          "addedIds": [
+            "1391"
+          ],
+          "removedIds": [],
+          "count": 3,
+          "appearanceRate": 0.0385,
+          "avgPlacement": 4
+        },
+        {
+          "lineupKey": "5|1101|1191|1201|1211|5231",
+          "heroIds": [
+            "1101",
+            "1191",
+            "1201",
+            "1211",
+            "5231"
+          ],
+          "addedIds": [],
+          "removedIds": [
+            "1121"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0256,
+          "avgPlacement": 5
+        },
+        {
+          "lineupKey": "6|1101|1191|1201|1211|1751|5231",
+          "heroIds": [
+            "1101",
+            "1191",
+            "1201",
+            "1211",
+            "1751",
+            "5231"
+          ],
+          "addedIds": [
+            "1751"
+          ],
+          "removedIds": [
+            "1121"
+          ],
+          "count": 2,
+          "appearanceRate": 0.0256,
+          "avgPlacement": 2.5
+        },
+        {
+          "lineupKey": "7|1011481|1101|1121|1191|1201|1211|5231",
+          "heroIds": [
+            "1011481",
+            "1101",
+            "1121",
+            "1191",
+            "1201",
+            "1211",
+            "5231"
+          ],
+          "addedIds": [
+            "1011481"
+          ],
+          "removedIds": [],
+          "count": 2,
+          "appearanceRate": 0.0256,
+          "avgPlacement": 2.5
+        }
+      ]
+    }
+  ]
+}

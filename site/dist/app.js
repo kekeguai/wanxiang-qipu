@@ -781,11 +781,11 @@ function cpVariant(v) {
     <div class="stats">${v.n != null ? `<span>${v.n.toLocaleString()} 局</span>` : ''}${v.ar != null ? `<span>登场率<b>${cpPct(v.ar)}</b></span>` : ''}${v.m != null ? `<span>平均名次<b>${v.m.toFixed(1)}</b></span>` : ''}</div></li>`;
 }
 
-function cpCard(r) {
+function cpCard(r, { current = false } = {}) {
   const st = r.st;
   const archived = archivedComp(r);
   const stats = st
-    ? `<div class="stats"><span>登场率<b>${cpPct(st.a)}</b></span><span>平均名次<b>${st.m.toFixed(1)}</b></span><span>${st.n.toLocaleString()} 局</span></div>`
+    ? `<div class="stats"><span>登场率<b>${cpPct(st.a)}</b></span><span>平均名次<b>${st.m.toFixed(current ? 2 : 1)}</b></span><span>${st.n.toLocaleString()} 局</span></div>`
     : '<div class="src">暂无统计</div>';
   const vars = Array.isArray(r.vars)
     ? r.vars.length
@@ -798,7 +798,7 @@ function cpCard(r) {
     : '<button class="btn sm cpbtn" type="button" disabled>无阵容码</button>';
   const rt = cpRoute(r);
   const go = rt ? `<a class="cpgo" href="/r/${esc(rt.id)}" data-r="${esc(rt.id)}">去这里看打法 ${I.arrow}</a>` : '';
-  return `<article class="cp" id="cp-${esc(r.code)}">
+  return `<article class="cp" id="${current ? 'cp-s2' : 'cp'}-${esc(r.code)}">
     <div class="cphd"><h3 class="d">${esc(r.name)}</h3>${archived ? '<span class="chip archived">含下架牌</span>' : ''}${r.preset ? '<span class="chip">官方预置</span>' : ''}</div>
     <div class="cpls">${r.lords.map(cpLord).join('')}<span class="src">社区阵容 ${esc(r.code)}</span></div>
     <div class="chs">${r.heroes.map(cpHero).join('')}</div>
@@ -864,6 +864,17 @@ function cpRank() {
   </div>`;
 }
 
+function cpCurrentSeason() {
+  const s2 = COMPS.currentSeason;
+  if (!s2?.records?.length) return '';
+  const m = s2.meta;
+  return `<section id="s2-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
+    <div class="hdr"><div><h2 class="d">S2 全服统计</h2><p>万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
+    <div class="cpsum">榜单首屏 ${esc(m.discoveryCount)} 套中，${esc(m.officialMatchCount)} 套与官网阵容的英雄一致。本次收录 ${esc(m.matchedCount)} 套、${esc(m.variantsTotal)} 条变阵。${m.excludedCount ? `有 ${esc(m.excludedCount)} 套详情返回了不同阵容，未收录。` : ''}每套的统计和变阵来自同一份详情。</div>
+    <div class="cpgrid">${s2.records.map((r) => cpCard(r, { current: true })).join('')}</div>
+  </section>`;
+}
+
 function compsPage() {
   const m = COMPS.meta || {};
   const recs = COMPS.records || [];
@@ -871,14 +882,14 @@ function compsPage() {
     return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
       <h2 class="d">阵容</h2><p>阵容数据没有载入，刷新一下试试。</p></section>`;
   }
-  return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">阵容</h2><p>官方社区里的阵容，原文照录。有对局统计的标出登场率和平均名次；抓得到的还列出变阵，也就是常被改成的几套。</p></div></div>
+  return `${cpCurrentSeason()}<section id="historical-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">历史阵容</h2><p>保留旧版官方社区阵容与 ${esc(String(m.statsFetchedAt || '').slice(0, 10))} 的统计快照，不与 S2 混算。</p></div></div>
     <div class="cpsum">共 ${recs.length} 套 · ${m.withStats || 0} 套有对局统计 · ${m.withVariants || 0} 套有变阵（${m.variantsTotal || 0} 条）${m.withRetiredHeroes ? ` · ${m.withRetiredHeroes} 套含下架牌，保留作历史记录` : ''}</div>
     ${cpRank()}
-    <div class="cpgrid">${recs.map(cpCard).join('')}</div>
+    <div class="cpgrid">${recs.map((r) => cpCard(r)).join('')}</div>
   </section>
   <section class="wrap sec">
-    <p class="small">阵容名和棋手名来自官方社区阵容，是玩家原创内容，原文照录，版权归原作者。下架过的旧牌不会替换成同角色的新牌。登场率是这套阵容在统计对局里的占比，平均名次按 6 人一局算。统计和变阵只覆盖匹配到的那部分阵容。</p>
+    <p class="small">历史阵容名来自官方社区，是玩家原创内容，原文照录，版权归原作者。S2 阵容按英雄命名，阵容码来自匹配的官方社区记录。下架过的旧牌不会替换成同角色的新牌。登场率是这套阵容在统计对局里的占比，平均名次按 6 人一局算。统计和变阵只覆盖匹配到的那部分阵容。</p>
   </section>`;
 }
 
@@ -920,7 +931,7 @@ function openNote() {
     <h3>没有数据的部分</h3>
     <p>站位、拍卖出价上限、每个阶段买哪些牌，来自卡面机制和社区打法。</p>
     <h3>更新</h3>
-    <p>游戏更新后数字会变。本站统计数据更新于 ${esc(String(COMPS.meta?.statsFetchedAt || '').slice(0, 10))}。</p>`);
+    <p>游戏更新后数字会变。历史阵容统计快照：${esc(String(COMPS.meta?.statsFetchedAt || '').slice(0, 10))}。${COMPS.currentSeason ? ` S2 阵容样本更新于 ${esc(COMPS.currentSeason.meta.statsFetchedAt.slice(0, 10))}。` : ''}</p>`);
 }
 
 // 完整棋手池：官方卡池里的 lords，不按是否有样本或推荐路线过滤。

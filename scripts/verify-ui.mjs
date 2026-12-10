@@ -244,35 +244,35 @@ check('数据说明抽屉', await ev(`document.querySelector('#panel').textConte
 
 // ---- 阵容 ----
 await go('/comps');
-check('阵容：阵容数量与数据一致', await ev(`document.querySelectorAll('.cp').length`) === compsRecords.length);
-check('阵容：含下架牌的记录保留档案标记', await ev(`document.querySelectorAll('.cp .archived').length`) === compsMeta.withRetiredHeroes);
+check('阵容：阵容数量与数据一致', await ev(`document.querySelectorAll('#historical-comps .cp').length`) === compsRecords.length);
+check('阵容：含下架牌的记录保留档案标记', await ev(`document.querySelectorAll('#historical-comps .cp .archived').length`) === compsMeta.withRetiredHeroes);
 if (compsMeta.withRetiredHeroes) {
   check('阵容：下架牌保留旧图标，旧阵容不链接到当前打法', await ev(`(() => {
-    const archives = [...document.querySelectorAll('.cp .archived')].map((el) => el.closest('.cp'));
+    const archives = [...document.querySelectorAll('#historical-comps .cp .archived')].map((el) => el.closest('.cp'));
     return archives.every((el) => !el.querySelector('.cpgo') && el.querySelector('.chi[title="已下架的旧版英雄"] img') && el.querySelector('[data-copy]').textContent.includes('旧阵容码'));
   })()`));
 }
 // 阵容榜：按 rosterKey 去重后取平均名次最好的 10 组，排在 112 张卡之前。
-check('阵容榜：10 行', await ev(`document.querySelectorAll('.cprank .cpr').length`) === 10);
-check('阵容榜：在卡牌网格之前', await ev(`(() => { const k = document.querySelector('.cprank'); const g = document.querySelector('.cpgrid'); return !!k && !!g && !!(k.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
+check('阵容榜：10 行', await ev(`document.querySelectorAll('#historical-comps .cprank .cpr').length`) === 10);
+check('阵容榜：在卡牌网格之前', await ev(`(() => { const k = document.querySelector('#historical-comps .cprank'); const g = document.querySelector('#historical-comps .cpgrid'); return !!k && !!g && !!(k.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
 check('阵容榜：名次 1–10 且平均名次升序、两位小数', await ev(`(() => {
-  const rank = [...document.querySelectorAll('.cprank .cpr .rank')].map(x => x.textContent.trim());
-  const m = [...document.querySelectorAll('.cprank .cpr .rnum')].map(x => x.textContent.trim());
+  const rank = [...document.querySelectorAll('#historical-comps .cprank .cpr .rank')].map(x => x.textContent.trim());
+  const m = [...document.querySelectorAll('#historical-comps .cprank .cpr .rnum')].map(x => x.textContent.trim());
   return rank.join(',') === '1,2,3,4,5,6,7,8,9,10' && m.every(x => /^\\d\\.\\d\\d$/.test(x)) && m.every((x, i) => !i || +x >= +m[i - 1]);
 })()`));
 check('阵容榜：一行一套阵容，没有重复', await ev(`(() => {
-  const n = [...document.querySelectorAll('.cprank .cpr .cprn b')].map(x => x.textContent.trim());
+  const n = [...document.querySelectorAll('#historical-comps .cprank .cpr .cprn b')].map(x => x.textContent.trim());
   return n.length === 10 && new Set(n).size === 10 && n.every(x => x && !/[\\r\\n]/.test(x));
 })()`));
-check('阵容榜：同阵容合并的行标出套数', await ev(`[...document.querySelectorAll('.cprank .cprn .src')].some(x => /^共 \\d+ 套同阵容$/.test(x.textContent.trim()))`));
-check('阵容榜：场次带千分位', await ev(`[...document.querySelectorAll('.cprank .cprg')].some(x => /^[\\d,]+ 局$/.test(x.textContent.trim()) && x.textContent.includes(','))`));
+check('阵容榜：同阵容合并的行标出套数', await ev(`[...document.querySelectorAll('#historical-comps .cprank .cprn .src')].some(x => /^共 \\d+ 套同阵容$/.test(x.textContent.trim()))`));
+check('阵容榜：场次带千分位', await ev(`[...document.querySelectorAll('#historical-comps .cprank .cprg')].some(x => /^[\\d,]+ 局$/.test(x.textContent.trim()) && x.textContent.includes(','))`));
 const cpNote = (await txt('.cprank .cprh .src')) || '';
 check('阵容榜：口径写全服，不写没抓到的「近 7 天」', cpNote.includes('全服（allPlayers）') && cpNote.includes('平均名次升序') && !cpNote.includes('近 7 天'), cpNote);
 const cpSample = typeof compsMeta?.statsSampleCount === 'number' ? `${compsMeta.statsSampleCount.toLocaleString('en-US')} 局样本` : '';
 const cpFetched = typeof compsMeta?.statsFetchedAt === 'string' ? compsMeta.statsFetchedAt.slice(0, 10) : '';
 check('阵容榜：样本数和更新日期', !!cpSample && !!cpFetched && cpNote.includes(cpSample) && cpNote.includes(cpFetched), cpNote);
 check('阵容榜：每行有吃鸡率、前三率、棋手、场次', await ev(`(() => {
-  const rows = [...document.querySelectorAll('.cprank .cpr')];
+  const rows = [...document.querySelectorAll('#historical-comps .cprank .cpr')];
   return rows.length === 10 && rows.every(x => {
     const s = x.querySelector('.cprst');
     return !!s && s.textContent.includes('吃鸡') && s.textContent.includes('前三') && /[\\d,]+ 局/.test(s.textContent) && !!x.querySelector('.cprl .cpl');
@@ -285,28 +285,28 @@ const topHasRetired = [...firstByRoster.values()]
   .map((r) => r.heroes.some((h) => Object.hasOwn(compsMeta.retiredHeroes || {}, h)));
 check('阵容榜：下架牌不链接现役攻略，未匹配的行写明', await ev(`(() => {
   const retired = ${JSON.stringify(topHasRetired)};
-  const rows = [...document.querySelectorAll('.cprank .cpr')];
+  const rows = [...document.querySelectorAll('#historical-comps .cprank .cpr')];
   return rows.length === retired.length && rows.every((x, i) => {
     const link = x.querySelector('.cpra a[href^="/r/"]');
     const note = x.querySelector('.cpra .src')?.textContent;
     return retired[i] ? !link && note === '历史阵容 · 含下架牌' : !!link || note === '暂无对应打法';
   });
 })()`));
-check('阵容：有统计的显示登场率和平均名次', await ev(`(() => { const s = document.querySelector('.cp .stats'); return !!s && s.textContent.includes('登场率') && s.textContent.includes('平均名次'); })()`));
-check('阵容：没有统计的写「暂无统计」且不出现 0', await ev(`(() => { const s = [...document.querySelectorAll('.cp .src')].find(x => x.textContent === '暂无统计'); if (!s) return false; const cp = s.closest('.cp'); return !cp.querySelector('.stats') && !/\\b0%/.test(cp.textContent); })()`));
-check('阵容：英雄图标已加载', await ev(`(async () => { const i = document.querySelector('.cpgrid .chi img'); if (!i) return false; i.scrollIntoView({ block: 'center' }); await Promise.race([i.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); return i.naturalWidth > 0; })()`));
-check('阵容：变阵折叠面板与数据一致', await ev(`document.querySelectorAll('.cp details.cpv').length`) === compsRecords.filter((r) => Array.isArray(r.vars)).length);
-await ev(`(() => { const d = document.querySelector('.cp details.cpv'); d.open = true; })()`); await sleep(300);
-check('阵容：展开变阵显示换人和场次', await ev(`(() => { const d = document.querySelector('.cp details.cpv'); const li = d.querySelector('li'); return d.open && !!li && (li.querySelector('.sw b.up') || li.querySelector('.sw b.dn')) && li.textContent.includes('局'); })()`));
-await ev(`document.querySelector('.cp .chi[data-card]').click()`); await sleep(400);
+check('阵容：有统计的显示登场率和平均名次', await ev(`(() => { const s = document.querySelector('#historical-comps .cp .stats'); return !!s && s.textContent.includes('登场率') && s.textContent.includes('平均名次'); })()`));
+check('阵容：没有统计的写「暂无统计」且不出现 0', await ev(`(() => { const s = [...document.querySelectorAll('#historical-comps .cp .src')].find(x => x.textContent === '暂无统计'); if (!s) return false; const cp = s.closest('.cp'); return !cp.querySelector('.stats') && !/\\b0%/.test(cp.textContent); })()`));
+check('阵容：英雄图标已加载', await ev(`(async () => { const i = document.querySelector('#historical-comps .cpgrid .chi img'); if (!i) return false; i.scrollIntoView({ block: 'center' }); await Promise.race([i.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); return i.naturalWidth > 0; })()`));
+check('阵容：变阵折叠面板与数据一致', await ev(`document.querySelectorAll('#historical-comps .cp details.cpv').length`) === compsRecords.filter((r) => Array.isArray(r.vars)).length);
+await ev(`(() => { const d = document.querySelector('#historical-comps .cp details.cpv'); d.open = true; })()`); await sleep(300);
+check('阵容：展开变阵显示换人和场次', await ev(`(() => { const d = document.querySelector('#historical-comps .cp details.cpv'); const li = d.querySelector('li'); return d.open && !!li && (li.querySelector('.sw b.up') || li.querySelector('.sw b.dn')) && li.textContent.includes('局'); })()`));
+await ev(`document.querySelector('#historical-comps .cp .chi[data-card]').click()`); await sleep(400);
 check('阵容：点英雄开查牌抽屉', await ev(`document.querySelector('#sheet').open && !!document.querySelector('#panel h2')`));
 await ev(`document.querySelector('#sheet').close()`);
 check('阵容：底部有社区内容说明', await ev(`[...document.querySelectorAll('.small')].some(p => p.textContent.includes('玩家原创'))`));
-check('阵容：每张卡都有复制阵容码按钮', await ev(`(() => { const cards = [...document.querySelectorAll('.cpgrid .cp')]; return cards.length > 0 && cards.every(c => c.querySelector('.cpft [data-copy]')); })()`));
+check('阵容：每张卡都有复制阵容码按钮', await ev(`(() => { const cards = [...document.querySelectorAll('#historical-comps .cpgrid .cp')]; return cards.length > 0 && cards.every(c => c.querySelector('.cpft [data-copy]')); })()`));
 const cpCopy = await ev(`(async () => {
   window.__copied = null;
   try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (x) => { window.__copied = x; } } }); } catch {}
-  const b = document.querySelector('.cpgrid .cp .cpft [data-copy]');
+  const b = document.querySelector('#historical-comps .cpgrid .cp .cpft [data-copy]');
   const want = b.dataset.copy;
   b.click();
   await new Promise((r) => setTimeout(r, 250));
@@ -314,11 +314,26 @@ const cpCopy = await ev(`(async () => {
 })()`);
 check('阵容：点复制写入阵容码、按钮变「已复制」并提示', !!cpCopy && cpCopy.got === cpCopy.want && cpCopy.text === '已复制' && cpCopy.toast.includes(cpCopy.archived ? '可能无法导入' : '阵容码已复制'), JSON.stringify(cpCopy));
 check('阵容：匹配到路线的卡有 data-r 链接，没匹配的不显示', await ev(`(() => {
-  const cards = [...document.querySelectorAll('.cpgrid .cp')];
+  const cards = [...document.querySelectorAll('#historical-comps .cpgrid .cp')];
   const links = cards.map(c => c.querySelector('.cpft .cpgo[data-r]')).filter(Boolean);
   return links.length >= 1 && links.length < cards.length && links.every(a => a.dataset.r === a.getAttribute('href').slice(3) && /^\\/r\\//.test(a.getAttribute('href')));
 })()`));
-const cpJump = await ev(`(() => { const a = document.querySelector('.cpgrid .cp .cpgo[data-r]'); if (!a) return null; const id = a.dataset.r; a.click(); return { id, path: location.pathname }; })()`);
+const s2 = compsData.currentSeason;
+if (s2) {
+  check('S2：版本、近 7 天和更新日期独立显示', (await txt('#s2-comps h2')) === 'S2 全服统计' && (await txt('#s2-comps .hdr p')).includes(s2.meta.version) && (await txt('#s2-comps .hdr p')).includes(`近 ${s2.meta.windowDays} 天`) && (await txt('#s2-comps .hdr p')).includes(s2.meta.statsFetchedAt.slice(0, 10)));
+  check('S2：当前数据只列完整核对过的阵容', await ev(`document.querySelectorAll('#s2-comps .cp').length`) === s2.records.length);
+  const s2Coverage = await txt('#s2-comps .cpsum');
+  check('S2：说明首屏、官网匹配、核准收录和排除数', s2Coverage.includes(`首屏 ${s2.meta.discoveryCount} 套`) && s2Coverage.includes(`${s2.meta.officialMatchCount} 套与官网`) && s2Coverage.includes(`本次收录 ${s2.meta.matchedCount} 套、${s2.meta.variantsTotal} 条变阵`) && (s2.meta.excludedCount === 0 || s2Coverage.includes(`有 ${s2.meta.excludedCount} 套详情`)));
+  check('S2：卡片用自己的场次和变阵数，且不与历史 ID 冲突', await ev(`(() => {
+    const want = ${JSON.stringify(s2.records.map((r) => ({ code: r.code, games: r.st.n, variants: r.vars.length })))};
+    return want.every((r) => {
+      const card = document.getElementById('cp-s2-' + r.code);
+      return !!card?.closest('#s2-comps') && !card.querySelector('.archived') && card.querySelector('.stats').textContent.includes(r.games.toLocaleString() + ' 局') && card.querySelectorAll('.cpv ol li').length === r.variants;
+    });
+  })()`));
+} else check('S2：没有采样文件时不显示空区块', !(await ev(`!!document.querySelector('#s2-comps')`)));
+check('历史阵容保留自己的统计日期', (await txt('#historical-comps .hdr p')).includes(compsMeta.statsFetchedAt.slice(0, 10)));
+const cpJump = await ev(`(() => { const a = document.querySelector('#historical-comps .cpgrid .cp .cpgo[data-r]'); if (!a) return null; const id = a.dataset.r; a.click(); return { id, path: location.pathname }; })()`);
 await sleep(700);
 check('阵容：点「去这里看打法」跳到对应路线页', !!cpJump && cpJump.path === '/r/' + cpJump.id && (await ev(`location.pathname`)) === '/r/' + cpJump.id && (await ev(`!!document.querySelector('.rhero')`)), JSON.stringify(cpJump));
 

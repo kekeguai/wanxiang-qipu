@@ -4,7 +4,8 @@
 
 | 文件 | 内容 | 来源 |
 |---|---|---|
-| `comps.json` | 112 条社区阵容，按 `lineupCode` 去重 | `scripts/gen_comps.mjs` 归纳外部快照 |
+| `comps.json` | 496 条历史社区阵容及 2026-12-04 统计与变阵 | `scripts/gen_comps.mjs` 归纳外部快照 |
+| `s2-comps.json` | S2 全服样本及官网精确匹配证据，与历史快照分离 | datawxq 阵容详情与官方社区阵容 |
 | `lords.json` | 棋手外键表，只有 `{ id, name }` | 官方卡池 `lords` 抽取 |
 | `heroes.json` | 英雄图鉴，85 条 | 官方卡池 `heroCards` 抽取 |
 | `equips.json` | 装备图鉴，77 条 | 官方卡池 `equipCards` 抽取 |
@@ -23,6 +24,12 @@
 - `brief` / `positionDesc` / `equipDesc` 写成 `{ text, source: "ugc" }`，非空才写。玩家原文照录，版权归原作者，见 `NOTICE`。
 - `operationDetails[].desc` 可能为空串，源数据如此，非生成错误。所以校验只要求是字符串，不要求非空。
 - 不落库：`recommendLords`、`video`、整个 `author` 对象、`interactiveData.infoID`、`interactiveData.exposedComments`。
+
+## `s2-comps.json`
+
+榜单首屏只用于选择候选。统计和变阵取自同一份 S2 阵容详情，口径由响应确认是「万象大赛 / 近 7 天 / 全服」，不与顶尖棋手榜单或历史数据拼接。只收录 `rosterKey` 与请求、详情英雄和官网阵容完全一致的记录；详情返回不同阵容时，记录排除原因，不能把数据挂到原阵容。
+
+王维（1381）由官方天赋「红豆之托」的关联卡确认，只允许出现在变阵，不加进常规英雄卡池。构建用 `node scripts/build_comps_site.mjs`，专项测试用 `npm run test:s2`。
 
 ## `lords.json`
 
