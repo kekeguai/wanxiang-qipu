@@ -30,7 +30,9 @@
 
 条数不写死：卡池版本升级本来就会增删棋手。校验只要求 `id` 唯一、`name` 非空，条数由 `npm run validate` 当 info 打出来供核对。
 
-## 图鉴四表
+## 旧图鉴与下架牌
+
+图鉴四表暂保留旧快照，以校验社区历史阵容的原始英雄 ID。当前卡池以 `site/dist/data/cards.json` 为准。`retired-heroes.json` 只收录已确认下架的旧英雄（`id`、`name`、`img`），供阵容页保留旧阵容和卡图；不要把旧 ID 映射到同角色的新牌。
 
 图鉴数据由 `589094_oscard_new_{n}.js` 生成，`stats` 包含完整战斗属性。
 

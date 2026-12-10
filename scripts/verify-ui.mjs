@@ -10,7 +10,8 @@ import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../site/dist');
 // 「我有的棋手」名单必须覆盖官方卡池全部棋手，数量跟着 cards.json 走，不写死 19 或 21。
-const cardsLords = JSON.parse(readFileSync(path.join(DIST, 'data/cards.json'), 'utf8')).lords.map((x) => x.name);
+const cardsData = JSON.parse(readFileSync(path.join(DIST, 'data/cards.json'), 'utf8'));
+const cardsLords = cardsData.lords.map((x) => x.name);
 const cardsSorted = [...cardsLords].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
 const { FACTS } = await import(pathToFileURL(path.join(DIST, 'data/facts.js')).href);
 // 阵容榜的样本数/更新日期断言要和站点渲染同源，否则就是对着自己断言，永远绿（issue #21）。
@@ -125,7 +126,7 @@ check('开局：主数字是棋手的全部对局', (await ev(`document.querySel
 check('开局：地址记住禁用（可分享）', decodeURIComponent(await ev('location.search')) === '?ban=三分之地');
 await ev(`document.querySelector('[data-ban="大河流域"]').click()`); await sleep(500);
 check('开局：禁大河 → 孙小宾 · 孙小宾三分 · 3.1', (await txt('#ans .for b')) === '孙小宾' && (await txt('#ans h2')) === '孙小宾三分' && (await txt('#ans .rnum')) === '3.1');
-check('开局：说明这个棋手有多少对局在打这套', (await txt('#ans .share')).includes('71%'));
+check('开局：旧版名次不当作新版打法成绩', (await txt('#ans .share')).includes('名次仅供旧版棋手表现参考') && (await txt('#ans .src')).includes('旧样本'));
 await ev(`document.querySelector('[data-ban="河洛"]').click()`); await sleep(500);
 check('开局：备选 3 条', await ev(`document.querySelectorAll('#ans .alt').length`) === 3);
 check('开局：开始对局带上棋手', (await ev(`document.querySelector('#ans .btn.go').getAttribute('href')`)).includes('/play/kaituan?lord='));
@@ -166,7 +167,7 @@ await ev(`document.querySelector('.lordpill').click()`); await sleep(400);
 check('棋手抽屉', await ev(`document.querySelector('#sheet').open && document.querySelector('#panel h2').textContent === '孙小宾' && document.querySelectorAll('#panel .skill').length >= 3`));
 await ev(`document.querySelector('#sheet').close()`);
 await go('/r/kaituan');
-check('路线：有阵容码的路线显示导入块', await ev(`!!document.querySelector('.code [data-code]')`));
+check('路线：只在有兼容阵容码时显示导入块', await ev(`!!document.querySelector('.code [data-code]')`) === !!FACTS.routes.kaituan.code);
 
 // ---- 对局模式 ----
 await size(1180, 820);
@@ -198,10 +199,17 @@ check('棋手：' + cardsLords.length + ' 个（官方卡池全量），' + rank
 check('棋手：没有统计的卡片标「暂无法推荐」', await ev(`[...document.querySelectorAll('.lc')].filter(b => !b.querySelector('.rnum')).every(b => b.textContent.includes('暂无法推荐'))`));
 check('棋手：官方立绘已加载', await ev(`(async () => { const i = document.querySelector('.lc img'); await Promise.race([i.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); return i.naturalWidth > 200; })()`));
 await go('/cards');
-check('查牌：85 个英雄', await ev(`document.querySelectorAll('#cgrid .cd').length`) === 85);
+check('查牌：英雄数量与现役卡池一致', await ev(`document.querySelectorAll('#cgrid .cd').length`) === cardsData.heroes.length);
+const factions = [...new Set(cardsData.heroes.map((h) => h.faction).filter(Boolean))];
+check('查牌：当前所有英雄阵营可筛选', JSON.stringify((await ev(`[...document.querySelectorAll('[data-cfac]')].map(b => b.dataset.cfac).filter(f => f !== '全部')`)).sort()) === JSON.stringify(factions.sort()));
+if (factions.includes('建木')) {
+  await ev(`document.querySelector('[data-cfac="建木"]').click()`);
+  check('查牌：建木筛选只显示该阵营', await ev(`document.querySelectorAll('#cgrid .cd.f-建木').length`) === cardsData.heroes.filter((h) => h.faction === '建木').length);
+  await ev(`document.querySelector('[data-cfac="全部"]').click()`);
+}
 await ev(`(() => { const i = document.querySelector('#cq'); i.value = '复生'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(200);
 const n1 = await ev(`document.querySelectorAll('#cgrid .cd').length`);
-check('查牌：搜「复生」', n1 > 0 && n1 < 85, String(n1));
+check('查牌：搜「复生」', n1 > 0 && n1 < cardsData.heroes.length, String(n1));
 await ev(`document.querySelector('[data-ctab="effects"]').click()`); await sleep(200);
 check('查牌：效果牌', await ev(`document.querySelectorAll('#cgrid .ci').length`) > 0);
 // 清掉搜索和分页状态，回到英雄列表，点第一张开属性表
@@ -213,6 +221,16 @@ check('查牌：属性表 10 项', await ev(`document.querySelectorAll('#panel .
 const stt = (await txt('#panel .stt')) || '';
 check('查牌：暴击率 / 暴击效果转成百分比', /暴击率\d+%/.test(stt) && /暴击效果\d+%/.test(stt), stt);
 await ev(`document.querySelector('#sheet').close()`);
+const sharedName = '贤者的庇护';
+if (cardsData.talents.some((x) => x.name === sharedName) && cardsData.equipment.some((x) => x.name === sharedName)) {
+  for (const tab of ['talents', 'equipment']) {
+    await ev(`document.querySelector('[data-ctab="${tab}"]').click()`);
+    await ev(`document.querySelector('#cgrid [data-card="${sharedName}"]').click()`);
+    const expected = cardsData[tab].find((x) => x.name === sharedName).text;
+    check(`查牌：同名的天赋和装备按 ${tab} 打开详情`, (await txt('#panel p')) === expected);
+    await ev(`document.querySelector('#sheet').close()`);
+  }
+}
 await go('/rules');
 check('规则页', await ev(`document.querySelectorAll('.rule').length`) >= 6);
 check('热门但别打：6 条', await ev(`document.querySelectorAll('.traps .trap').length`) === 6);
@@ -227,6 +245,13 @@ check('数据说明抽屉', await ev(`document.querySelector('#panel').textConte
 // ---- 阵容 ----
 await go('/comps');
 check('阵容：阵容数量与数据一致', await ev(`document.querySelectorAll('.cp').length`) === compsRecords.length);
+check('阵容：含下架牌的记录保留档案标记', await ev(`document.querySelectorAll('.cp .archived').length`) === compsMeta.withRetiredHeroes);
+if (compsMeta.withRetiredHeroes) {
+  check('阵容：下架牌保留旧图标，旧阵容不链接到当前打法', await ev(`(() => {
+    const archives = [...document.querySelectorAll('.cp .archived')].map((el) => el.closest('.cp'));
+    return archives.every((el) => !el.querySelector('.cpgo') && el.querySelector('.chi[title="已下架的旧版英雄"] img') && el.querySelector('[data-copy]').textContent.includes('旧阵容码'));
+  })()`));
+}
 // 阵容榜：按 rosterKey 去重后取平均名次最好的 10 组，排在 112 张卡之前。
 check('阵容榜：10 行', await ev(`document.querySelectorAll('.cprank .cpr').length`) === 10);
 check('阵容榜：在卡牌网格之前', await ev(`(() => { const k = document.querySelector('.cprank'); const g = document.querySelector('.cpgrid'); return !!k && !!g && !!(k.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_FOLLOWING); })()`));
@@ -253,11 +278,19 @@ check('阵容榜：每行有吃鸡率、前三率、棋手、场次', await ev(`
     return !!s && s.textContent.includes('吃鸡') && s.textContent.includes('前三') && /[\\d,]+ 局/.test(s.textContent) && !!x.querySelector('.cprl .cpl');
   });
 })()`));
-check('阵容榜：能对上打法的给链接，对不上的写待补充', await ev(`(() => {
+const firstByRoster = new Map();
+for (const r of compsRecords) if (r.st && !firstByRoster.has(r.rosterKey)) firstByRoster.set(r.rosterKey, r);
+const topHasRetired = [...firstByRoster.values()]
+  .sort((a, b) => a.st.m - b.st.m || b.st.n - a.st.n).slice(0, 10)
+  .map((r) => r.heroes.some((h) => Object.hasOwn(compsMeta.retiredHeroes || {}, h)));
+check('阵容榜：下架牌不链接现役攻略，未匹配的行写明', await ev(`(() => {
+  const retired = ${JSON.stringify(topHasRetired)};
   const rows = [...document.querySelectorAll('.cprank .cpr')];
-  const links = rows.filter(x => x.querySelector('.cpra a[href^="/r/"]')).length;
-  const none = rows.filter(x => x.querySelector('.cpra .src')?.textContent === '当前版本胜率最高，打法待补充').length;
-  return links >= 1 && none >= 1 && links + none === rows.length;
+  return rows.length === retired.length && rows.every((x, i) => {
+    const link = x.querySelector('.cpra a[href^="/r/"]');
+    const note = x.querySelector('.cpra .src')?.textContent;
+    return retired[i] ? !link && note === '历史阵容 · 含下架牌' : !!link || note === '暂无对应打法';
+  });
 })()`));
 check('阵容：有统计的显示登场率和平均名次', await ev(`(() => { const s = document.querySelector('.cp .stats'); return !!s && s.textContent.includes('登场率') && s.textContent.includes('平均名次'); })()`));
 check('阵容：没有统计的写「暂无统计」且不出现 0', await ev(`(() => { const s = [...document.querySelectorAll('.cp .src')].find(x => x.textContent === '暂无统计'); if (!s) return false; const cp = s.closest('.cp'); return !cp.querySelector('.stats') && !/\\b0%/.test(cp.textContent); })()`));
@@ -277,9 +310,9 @@ const cpCopy = await ev(`(async () => {
   const want = b.dataset.copy;
   b.click();
   await new Promise((r) => setTimeout(r, 250));
-  return { want, got: window.__copied, text: b.textContent.trim(), toast: document.querySelector('#toast').textContent };
+  return { want, got: window.__copied, text: b.textContent.trim(), archived: b.hasAttribute('data-retired'), toast: document.querySelector('#toast').textContent };
 })()`);
-check('阵容：点复制写入阵容码、按钮变「已复制」并提示', !!cpCopy && cpCopy.got === cpCopy.want && cpCopy.text === '已复制' && cpCopy.toast.includes('阵容码已复制'), JSON.stringify(cpCopy));
+check('阵容：点复制写入阵容码、按钮变「已复制」并提示', !!cpCopy && cpCopy.got === cpCopy.want && cpCopy.text === '已复制' && cpCopy.toast.includes(cpCopy.archived ? '可能无法导入' : '阵容码已复制'), JSON.stringify(cpCopy));
 check('阵容：匹配到路线的卡有 data-r 链接，没匹配的不显示', await ev(`(() => {
   const cards = [...document.querySelectorAll('.cpgrid .cp')];
   const links = cards.map(c => c.querySelector('.cpft .cpgo[data-r]')).filter(Boolean);

@@ -30,13 +30,23 @@ if (!fs.existsSync(SRC)) {
 const comps = JSON.parse(fs.readFileSync(SRC, 'utf8'));
 const cards = JSON.parse(fs.readFileSync(CARDS, 'utf8'));
 const { FACTS: facts } = await import(pathToFileURL(FACTS).href);
-const heroNames = new Set((cards.heroes || []).map((h) => h.name));
+const heroNames = new Set(cards.heroes.map((h) => h.name));
+// 历史阵容仍按旧 id 记录；同名或相似名的新版英雄不是同一张牌。
+const retired = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/retired-heroes.json'), 'utf8'));
+const retiredByName = new Map(retired.map((h) => [h.name, h]));
+const retiredHeroes = Object.create(null);
+function markRetired(name, id) {
+  const h = retiredByName.get(name);
+  if (!h || String(id) !== String(h.id)) return false;
+  retiredHeroes[name] = h.img;
+  return true;
+}
 // 棋手图标来自 facts.js（app.js 的 lordIcon 就查这里）；cards.json 里的 lords 没有 icon 字段。
 const lordIcons = new Set(Object.keys(facts.lords || {}));
 
 // merge_variants 产出的 addedHeroes / removedHeroes 只有 { id }，没有 name；
-// 这里按 id 从 cards.json 兜底查名字（id 可能是数字也可能是字符串）。
-const heroNameById = new Map((cards.heroes || []).map((h) => [String(h.id), h.name]));
+// 这里按 id 从现役及历史牌中兜底查名字（id 可能是数字也可能是字符串）。
+const heroNameById = new Map([...retired, ...cards.heroes].map((h) => [String(h.id), h.name]));
 const namesOf = (list, tag) =>
   (list || []).map((h) => {
     if (typeof h === 'string') return h;
@@ -77,6 +87,7 @@ const unknownBase = new Set(); // 阵容本体里的英雄，卡片上要显示�
 const unknownVariant = new Set(); // 只在变阵里出现的英雄，文字列表照样能读，只提示
 const unknownLords = new Set();
 let withStats = 0;
+let withRetiredHeroes = 0;
 let withVariants = 0;
 let variantsTotal = 0;
 
@@ -86,7 +97,13 @@ for (const r of comps.records || []) {
   if (!r.name) throw new Error(`${tag}：缺 name`);
 
   const heroes = namesOf(r.heroList, tag);
-  for (const n of heroes) if (!heroNames.has(n)) unknownBase.add(n);
+  let historical = false;
+  for (const [i, name] of heroes.entries()) {
+    if (heroNames.has(name)) continue;
+    if (markRetired(name, r.heroList[i]?.id)) historical = true;
+    else unknownBase.add(name);
+  }
+  if (historical) withRetiredHeroes++;
   const lords = namesOf(r.lords, tag);
   for (const n of lords) if (!lordIcons.has(n)) unknownLords.add(n);
 
@@ -108,11 +125,13 @@ for (const r of comps.records || []) {
 
   let vars = null;
   if (Array.isArray(r.variants)) {
-    vars = r.variants.map((v, i) => {
-      const vtag = `${tag} 变阵#${i}`;
-      const add = namesOfLoose(v.addedHeroes);
-      const rem = namesOfLoose(v.removedHeroes);
-      for (const n of add.concat(rem)) if (!heroNames.has(n)) unknownVariant.add(n);
+    const variantNames = (list) => namesOfLoose(list).map((name, i) => {
+      if (!heroNames.has(name) && !markRetired(name, list[i]?.id)) unknownVariant.add(name);
+      return name;
+    });
+    vars = r.variants.map((v) => {
+      const add = variantNames(v.addedHeroes);
+      const rem = variantNames(v.removedHeroes);
       return {
         add,
         rem,
@@ -140,7 +159,7 @@ for (const r of comps.records || []) {
   });
 }
 
-// 阵容本体的英雄对不上 cards.json 就是硬错：卡片上会渲染成空图标，不能让它在页面上悄悄烂掉。
+// 阵容本体只能用当前卡池和已确认下架的牌；其他未知名称继续报错。
 if (unknownBase.size) {
   console.error('这些英雄名在 site/dist/data/cards.json 里找不到（阵容本体）：', [...unknownBase].join('、'));
   process.exit(1);
@@ -160,6 +179,8 @@ const out = {
     withStats,
     withVariants,
     variantsTotal,
+    withRetiredHeroes,
+    retiredHeroes,
     statsSource: DWXQ_SOURCE,
     // 统计口径取抓取时接口自己返回的 statisticsScope（当前是 allPlayers）。
     // 接口没有给时间窗口，页面上就不要写「近 N 天」。
@@ -186,5 +207,5 @@ if (bytes > MAX_RAW_BYTES || gzipBytes > MAX_GZIP_BYTES) {
 }
 fs.writeFileSync(OUT, text, 'utf8');
 
-console.log('records:', records.length, '有统计:', withStats, '有变阵:', withVariants, '变阵总数:', variantsTotal);
+console.log('records:', records.length, '有下架牌:', withRetiredHeroes, '有统计:', withStats, '有变阵:', withVariants, '变阵总数:', variantsTotal);
 console.log('written:', path.relative(ROOT, OUT), 'bytes:', bytes, `(gzip ${gzipBytes}，上限 raw ${MAX_RAW_BYTES} / gzip ${MAX_GZIP_BYTES})`);

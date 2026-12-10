@@ -15,13 +15,14 @@ const { ROUTES, TRAPS, BANS } = await import(pathToFileURL(D('plan.js')).href);
 const { META } = await import(pathToFileURL(D('meta.js')).href);
 const { EVIDENCE: E } = await import(pathToFileURL(D('evidence.js')).href);
 const cards = JSON.parse(readFileSync(D('cards.json')));
+const liveHeroes = new Set(cards.heroes.map((h) => h.name));
 const lordAssets = JSON.parse(readFileSync(D('lords.json')));
 const posters = JSON.parse(readFileSync(D('posters.json')));
 const lineups = JSON.parse(readFileSync(path.join(ROOT, 'research/v4/lineups/lineups.json')));
 const officialLords = JSON.parse(readFileSync(path.join(ROOT, 'research/v4/official/lords.json')));
 
-// plan 的路线 id → meta.js 的阵容家族 id
-const FAMILY = { lvbu: 'wukong-sanfen', marco: 'marco-pig', mulan: 'mulan', kaituan: 'kaituan', zhuge: 'zhuge-yuhuan', yuhuan: 'yuhuan-rilou', totem: 'totem', lixin: 'lixin', hanxin: 'hanxin-zhengbei', yingzheng: 'yingzheng' };
+// plan 的路线 id → meta.js 的旧榜单阵容家族 id。马可已改成金蝉，不能沿用养猪数字。
+const FAMILY = { lvbu: 'wukong-sanfen', mulan: 'mulan', kaituan: 'kaituan', zhuge: 'zhuge-yuhuan', yuhuan: 'yuhuan-rilou', totem: 'totem', lixin: 'lixin', hanxin: 'hanxin-zhengbei', yingzheng: 'yingzheng' };
 // 这两条路线的定义比阵容榜的家族更窄，用检索器的组合口径（棋手 / 搭档同局）
 const COMBO = {
   lvbu: { label: '孙小宾打成吕布的对局', avg: 1.62, top3: 89.9, win: 72.1, games: 1183 },
@@ -38,12 +39,13 @@ function bestCode(r) {
   let best = null;
   for (const l of uniq) {
     const H = heroSet(l);
-    if (!H.has(r.carry)) continue;
+    // 有下架牌的旧阵容码不能当成当前打法的导入建议。
+    if (!H.has(r.carry) || [...H].some((name) => !liveHeroes.has(name))) continue;
     const j = jac(S, H);
     const lordHit = l.lordList.some((x) => r.lords.includes(x.name));
     const score = j + (lordHit ? 0.05 : 0);
     const missing = [...S].filter((x) => !H.has(x));
-    const finalOnly = missing.every((x) => ['太乙真人', '钟馗', '海月'].includes(x));
+    const finalOnly = missing.every((x) => ['钟馗', '海月'].includes(x));
     if ((j >= 0.7 || (j >= 0.55 && finalOnly)) && (!best || score > best.score || (score === best.score && l.useNum > best.uses))) {
       best = { score, key: l.key, name: l.name, uses: l.useNum, lords: l.lordList.map((x) => x.name), extra: [...H].filter((x) => !S.has(x)), missing: [...S].filter((x) => !H.has(x)) };
     }
@@ -67,13 +69,13 @@ function communityUses(comp, carry, min = 0.6) {
 
 // 由单一棋手定义的路线，搭档按该棋手的对局算（否则会混进别的棋手的打法）
 const LORD_POP = { lvbu: '孙小宾', yuhuan: '玉环' };
-// 马可的对局混着养猪和吕布两套、猪八戒又出现在开团射里：两种口径都不干净，不给搭档建议
+// 马可三阶合成换了主核，没有对应的对局数据，不给搭档建议。
 const NO_PARTNERS = new Set(['marco']);
 function partners(carry, rid) {
   const lp = LORD_POP[rid];
   if (lp) {
     const L = E.lord[lp];
-    const list = L.heroes.filter(([h, n]) => h !== carry && n >= 150);
+    const list = L.heroes.filter(([h, n]) => h !== carry && liveHeroes.has(h) && n >= 150);
     return {
       plus: list.filter(([, , , i]) => i <= -0.3).sort((a, b) => a[3] - b[3]).slice(0, 5).map(([h, n, d, i]) => ({ h, n, gain: +(-i).toFixed(2) })),
       minus: list.filter(([, , , i]) => i >= 0.2).sort((a, b) => b[3] - a[3]).slice(0, 4).map(([h, n, d, i]) => ({ h, n, loss: +i.toFixed(2) })),
@@ -84,7 +86,7 @@ function partners(carry, rid) {
   if (!h) return { plus: [], minus: [] };
   const seen = new Set();
   const floor = h.n * 0.04;
-  const list = h.partners.filter(([y, n]) => n >= floor && (seen.has(y) ? false : seen.add(y)));
+  const list = h.partners.filter(([y, n]) => liveHeroes.has(y) && n >= floor && (seen.has(y) ? false : seen.add(y)));
   // i：扣掉这张牌在所有对局里的平均表现后，和这个主核的额外配合（负 = 名次更靠前）
   const plus = list.filter(([, n, d, i]) => n >= 300 && i <= -0.12 && d < 0).sort((a, b) => a[3] - b[3]).slice(0, 5).map(([h, n, d, i]) => ({ h, n, gain: +(-i).toFixed(2) }));
   const minus = list.filter(([, n, d, i]) => n >= 300 && i >= 0.2 && d > -0.15).sort((a, b) => b[3] - a[3]).slice(0, 4).map(([h, n, d, i]) => ({ h, n, loss: +i.toFixed(2) }));
