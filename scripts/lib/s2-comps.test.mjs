@@ -8,7 +8,7 @@ const cards = {
   meta: { snapshot: '20261210' },
   heroes: [{ id: 10, name: '甲' }, { id: 20, name: '乙' }, { id: 30, name: '丙' }],
   lords: [{ id: 21, name: '镜' }],
-  talents: [{ id: 636224, rel: [{ name: '王维' }] }],
+  talents: [{ id: 636224, rel: [{ name: '王维' }] }, { id: 636507, rel: [{ name: '始祖熊灵' }] }],
 };
 function fixture() {
   return {
@@ -62,6 +62,14 @@ test('rejects an entire batch with an unverified S2 version', () => {
     for (const row of data.rows) row.query.version = version;
     assert.throws(() => buildS2Comps(data, cards), /未核实的 S2 详情版本/);
   }
+});
+
+test('accepts an official talent proof for the new special variant card', () => {
+  const data = fixture();
+  data.specialVariantHeroes = [{ id: '31191', name: '始祖熊灵', talentId: '636507' }];
+  data.rows[0].variants[0] = { lineupKey: '2|10|31191', heroIds: ['10', '31191'], addedIds: ['31191'], removedIds: ['20'], count: 12, appearanceRate: .2, avgPlacement: 2.1 };
+  const site = buildS2Comps(data, { ...cards, heroes: [{ id: 10, name: '甲' }, { id: 20, name: '乙' }, { id: 30, name: '丙' }] });
+  assert.deepEqual(site.records[0].vars, [{ add: ['始祖熊灵'], rem: ['乙'], n: 12, ar: .2, m: 2.1 }]);
 });
 
 test('requires talent proof for variant-only IDs and never allows them in a base roster', () => {
