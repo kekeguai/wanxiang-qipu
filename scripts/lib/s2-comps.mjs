@@ -15,9 +15,12 @@ const positiveInt = (v) => Number.isSafeInteger(v) && v > 0;
 const idsToNames = (ids, names) => ids.map((id) => names.get(id));
 const officialFeed = /^https:\/\/game\.gtimg\.cn\/images\/amside\/ide_timer\/(?:598252_oslineupbyrecommend|600264_oslineupbyhot)_pro_[1-9]\d*\.js$/;
 
-// 官方天赋端点 589094_oscard_new_8.js：红豆之托的 previewCards 提供王维的确切 ID。
+// 官方天赋数据提供特殊变阵卡的确切 ID：红豆之托关联王维，始祖熊灵天赋关联始祖熊灵。
 // cards.json 的相关卡只留名字，不能凭同名接受任意 ID。
-const officialTalentVariants = new Map([['1381', { name: '王维', talentId: '636224' }]]);
+const officialTalentVariants = new Map([
+  ['1381', { name: '王维', talentId: '636224' }],
+  ['31191', { name: '始祖熊灵', talentId: '636507' }],
+]);
 
 // 只列出已从实际 S2 详情请求确认过的版本，不从版本号格式推断赛季。
 const verifiedS2Versions = new Set(['v261210']);
