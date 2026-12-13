@@ -270,6 +270,17 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .foot { margin-top: clamp(64px, 10vw, 120px); padding-block: 28px calc(28px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); font-size: 13px; color: var(--ink3); }
 .foot .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: space-between; }
 
+.rs2note { max-width: 78ch; }
+.rs2grid { display: grid; gap: 10px; }
+.rs2row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px 20px; padding: 14px 18px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); }
+.rs2name { display: grid; gap: 4px; min-width: 0; }
+.rs2name b { font-size: 16px; }
+.rs2name span { color: var(--ink2); font-size: 13px; line-height: 1.5; }
+.rs2stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 14px; color: var(--ink2); font-size: 13px; white-space: nowrap; }
+.rs2stats b { color: var(--ink); font-family: var(--display); font-size: 15px; }
+.rs2row .btn { white-space: nowrap; }
+@media (max-width: 760px) { .rs2row { grid-template-columns: minmax(0, 1fr); gap: 8px; } .rs2stats { white-space: normal; } .rs2row .btn { justify-self: start; } }
+
 /* ---------- 路线页 ---------- */
 .rhero { position: relative; height: min(86svh, 800px); min-height: 560px; overflow: hidden; }
 .rhero .stage { position: absolute; inset: 0; border-radius: 0; box-shadow: none; }
