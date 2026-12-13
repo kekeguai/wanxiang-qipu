@@ -14,6 +14,7 @@ const cardsData = JSON.parse(readFileSync(path.join(DIST, 'data/cards.json'), 'u
 const cardsLords = cardsData.lords.map((x) => x.name);
 const cardsSorted = [...cardsLords].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
 const { FACTS } = await import(pathToFileURL(path.join(DIST, 'data/facts.js')).href);
+const { ROUTES } = await import(pathToFileURL(path.join(DIST, 'data/plan.js')).href);
 // 阵容榜的样本数/更新日期断言要和站点渲染同源，否则就是对着自己断言，永远绿（issue #21）。
 const compsData = JSON.parse(readFileSync(path.join(DIST, 'data/comps.json'), 'utf8'));
 const compsMeta = compsData.meta;
@@ -181,6 +182,23 @@ check('路线：拍卖有出价上限', await ev(`document.querySelectorAll('#pl
 check('路线：卡图已加载', await ev(`(async () => { document.querySelector('#plan').scrollIntoView(); const i = [...document.querySelectorAll('#plan .cd img')].slice(0, 6); await Promise.race([Promise.all(i.map(x => x.decode().catch(() => {}))), new Promise(r => setTimeout(r, 4000))]); return i.every(x => x.naturalWidth > 100); })()`));
 check('路线：转型链接', await ev(`!!document.querySelector('.pv a[href="/r/mulan"]')`));
 check('路线：手机无横向溢出', await noOverflow());
+check('路线：S2 样本说明不冒充路线成绩', await ev(`document.querySelector('#route-s2-context .rs2note')?.textContent.includes('不改变上方的路线主数字')`));
+async function checkRouteS2Context(route) {
+  const expected = compsData.currentSeason.records.filter((x) => x.heroes.includes(route.carry)).sort((a, b) => b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en'));
+  check('路线 S2：' + route.id + ' 样本与主核一致', await ev(`(() => {
+    const expected = ${JSON.stringify(expected.map((x) => ({ key: x.rosterKey, code: x.code, count: x.st.n, rate: cpPct(x.st.a), avg: x.st.m.toFixed(2) })))};
+    const section = document.querySelector('#route-s2-context');
+    const rows = [...(section?.querySelectorAll('.rs2row') || [])];
+    if (!section || !section.querySelector('h2')?.textContent.includes('当前 S2 阵容样本')) return false;
+    if (!expected.length) return rows.length === 0 && section.textContent.includes('没有阵容包含');
+    return rows.length === expected.length && rows.every((row, i) => {
+      const want = expected[i];
+      return row.dataset.rosterKey === want.key && row.querySelector('.rs2stats').textContent.includes(want.count.toLocaleString()) && row.querySelector('.rs2stats').textContent.includes(want.rate) && row.querySelector('.rs2stats').textContent.includes(want.avg) && row.querySelector('a')?.getAttribute('href') === '/comps#cp-s2-' + want.code;
+    });
+  })()`));
+}
+for (const route of ROUTES) { await go('/r/' + route.id, 500); await checkRouteS2Context(route); }
+await go('/r/lvbu', 500);
 await ev(`document.querySelector('#plan .cd').click()`); await sleep(400);
 check('卡牌抽屉', await ev(`document.querySelector('#sheet').open && document.querySelector('#panel h2').textContent.length > 0`));
 await ev(`document.querySelector('#sheet').close()`); await sleep(100);

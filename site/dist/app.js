@@ -349,6 +349,23 @@ function boardSVG(r, o = {}) {
 
 // ---------- 页面：路线 ----------
 let rglass = null;
+// S2 详情是完整阵容组数据，只能作阵容参照；不替代路线的棋手全部对局主数字。
+function routeS2Context(r) {
+  const s2 = COMPS.currentSeason;
+  if (!s2?.records?.length) return '';
+  const m = s2.meta;
+  const matches = s2.records.filter((x) => x.heroes.includes(r.carry)).sort((x, y) => y.st.n - x.st.n || x.rosterKey.localeCompare(y.rosterKey, 'en'));
+  return `<section class=\"wrap sec rv\" id=\"route-s2-context\" data-route=\"${esc(r.id)}\">
+    <div class=\"hdr\"><div><h2 class=\"d\">当前 S2 阵容样本</h2><p>万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
+    <p class=\"small rs2note\">从 ${esc(m.discoveryCount)} 套候选中，${esc(m.officialMatchCount)} 套与官方阵容精确匹配。这里只显示包含本路线主核「${esc(r.carry)}」的阵容组；场次和名次属于整套阵容，不是这条路线的成绩，也不改变上方的路线主数字。</p>
+    ${matches.length ? `<div class=\"rs2grid\">${matches.map((x) => `<article class=\"rs2row\" data-roster-key=\"${esc(x.rosterKey)}\">
+      <div class=\"rs2name\"><b>${esc(x.name)}</b><span>${x.heroes.map(esc).join('、')}</span></div>
+      <div class=\"rs2stats\"><span>${x.st.n.toLocaleString()} 局</span><span>登场率 <b>${cpPct(x.st.a)}</b></span><span>平均第 <b>${x.st.m.toFixed(2)}</b> 名</span></div>
+      <a class=\"btn sm\" href=\"/comps#cp-s2-${esc(x.code)}\">查看阵容和变阵</a>
+    </article>`).join('')}</div>` : `<p class=\"small rs2empty\">当前已核验的 S2 阵容中，没有阵容包含「${esc(r.carry)}」。这是候选样本未命中，不代表这条路线不适用。</p>`}
+  </section>`;
+}
+
 
 function routePage(id) {
   const r = R[id];
@@ -391,6 +408,8 @@ function routePage(id) {
       <div class="fact"><div class="k">打成这套时</div><div class="v">${f.done ? `平均第 ${f.done.avg.toFixed(1)} 名` : '—'}</div><div class="s">${f.done ? '旧样本，只算最后打成的对局' : '新版阵容暂无可用对局数据'}${r.hard ? '；' + esc(r.hard) : ''}</div></div>
     </div>
   </section>
+
+  ${routeS2Context(r)}
 
   <section class="wrap sec rv">
     <div class="hdr"><div><h2 class="d">体检</h2><p>从卡面推出来的：成本、自动涨级、主核、弱点、没成型时能打多少。点越多越好。</p></div></div>
