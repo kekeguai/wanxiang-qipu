@@ -357,16 +357,29 @@ function routeS2Context(r) {
   const matches = s2.records.filter((x) => x.heroes.includes(r.carry)).sort((x, y) => y.st.n - x.st.n || x.rosterKey.localeCompare(y.rosterKey, 'en'));
   return `<section class=\"wrap sec rv\" id=\"route-s2-context\" data-route=\"${esc(r.id)}\">
     <div class=\"hdr\"><div><h2 class=\"d\">当前 S2 阵容样本</h2><p>万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
-    <p class=\"small rs2note\">从 ${esc(m.discoveryCount)} 套候选中，${esc(m.officialMatchCount)} 套与官方阵容精确匹配。这里只显示包含本路线主核「${esc(r.carry)}」的阵容组；场次和名次属于整套阵容，不是这条路线的成绩，也不改变上方的路线主数字。</p>
+    <p class=\"small rs2note\">从 ${esc(m.discoveryCount)} 套候选中，${esc(m.officialMatchCount)} 套与官方阵容精确匹配。先列包含主核「${esc(r.carry)}」的代表阵容组，再单列其他阵容组中加入该主核的变阵；这些统计不代表路线成绩，也不改变上方的路线主数字。</p>
     ${matches.length ? `<div class=\"rs2grid\">${matches.map((x) => `<article class=\"rs2row\" data-roster-key=\"${esc(x.rosterKey)}\">
       <div class=\"rs2name\"><b>${esc(x.name)}</b><span>${x.heroes.map(esc).join('、')}</span></div>
       <div class=\"rs2stats\"><span>${x.st.n.toLocaleString()} 局</span><span>登场率 <b>${cpPct(x.st.a)}</b></span><span>平均第 <b>${x.st.m.toFixed(2)}</b> 名</span></div>
       <a class=\"btn sm\" href=\"/comps#cp-s2-${esc(x.code)}\">查看阵容和变阵</a>
-    </article>`).join('')}</div>` : `<p class=\"small rs2empty\">当前已核验的 S2 阵容中，没有阵容包含「${esc(r.carry)}」。这是候选样本未命中，不代表这条路线不适用。</p>`}
+    </article>`).join('')}</div>` : `<p class=\"small rs2empty\">当前已核验的 S2 代表阵容组中，没有一套直接包含「${esc(r.carry)}」。代表阵容候选未命中，不代表路线不适用。</p>`}
+    ${routeS2VariantRows(r, s2)}
   </section>`;
 }
 
 
+function routeS2VariantRows(r, s2) {
+  const rows = s2.records.flatMap((base) => base.heroes.includes(r.carry) ? [] : base.vars.filter((variant) => variant.add.includes(r.carry)).map((variant) => ({ base, variant })))
+    .sort((a, b) => b.variant.n - a.variant.n || a.base.rosterKey.localeCompare(b.base.rosterKey, 'en') || a.variant.m - b.variant.m).slice(0, 3);
+  if (!rows.length) return '';
+  return `<div class="rs2variant-wrap"><h3>主核出现在阵容组变阵</h3>
+    <p class="small">只列场次最多的 3 条。场次、登场率和名次描述所属阵容组里的这条变阵，不是路线成绩；登场率按该阵容组计算。</p>
+    <div class="rs2variant-grid">${rows.map(({ base, variant }) => `<article class="rs2variant" data-base-roster-key="${esc(base.rosterKey)}" data-variant-add="${esc(variant.add.join('|'))}" data-variant-rem="${esc(variant.rem.join('|'))}">
+      <div class="rs2name"><b>所属阵容组：${esc(base.name)}</b><span>加入 ${variant.add.map(esc).join('、')}${variant.rem.length ? ` · 换出 ${variant.rem.map(esc).join('、')}` : ''}</span></div>
+      <div class="rs2stats"><span>${variant.n.toLocaleString()} 局</span><span>组内占比 <b>${cpPct(variant.ar)}</b></span><span>平均第 <b>${variant.m.toFixed(2)}</b> 名</span></div>
+      <a class="btn sm" href="/comps#cp-s2-${esc(base.code)}">查看所属阵容组</a>
+    </article>`).join('')}</div></div>`;
+}
 function routePage(id) {
   const r = R[id];
   if (!r) return notFound();

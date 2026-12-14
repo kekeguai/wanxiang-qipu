@@ -184,17 +184,27 @@ check('路线：转型链接', await ev(`!!document.querySelector('.pv a[href="/
 check('路线：手机无横向溢出', await noOverflow());
 check('路线：S2 样本说明不冒充路线成绩', await ev(`document.querySelector('#route-s2-context .rs2note')?.textContent.includes('不改变上方的路线主数字')`));
 async function checkRouteS2Context(route) {
-  const expected = compsData.currentSeason.records.filter((x) => x.heroes.includes(route.carry)).sort((a, b) => b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en'));
-  check('路线 S2：' + route.id + ' 样本与主核一致', await ev(`(() => {
+  const records = compsData.currentSeason.records;
+  const expected = records.filter((x) => x.heroes.includes(route.carry)).sort((a, b) => b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en'));
+  const expectedVariants = records.flatMap((base) => base.heroes.includes(route.carry) ? [] : base.vars.filter((variant) => variant.add.includes(route.carry)).map((variant) => ({ base, variant })))
+    .sort((a, b) => b.variant.n - a.variant.n || a.base.rosterKey.localeCompare(b.base.rosterKey, 'en') || a.variant.m - b.variant.m).slice(0, 3)
+    .map(({ base, variant }) => ({ baseKey: base.rosterKey, code: base.code, add: variant.add.join('|'), rem: variant.rem.join('|'), count: variant.n, rate: cpPct(variant.ar), avg: variant.m.toFixed(2) }));
+  check('路线 S2：' + route.id + ' 代表阵容与主核一致', await ev(`(() => {
     const expected = ${JSON.stringify(expected.map((x) => ({ key: x.rosterKey, code: x.code, count: x.st.n, rate: cpPct(x.st.a), avg: x.st.m.toFixed(2) })))};
+    const expectedVariants = ${JSON.stringify(expectedVariants)};
     const section = document.querySelector('#route-s2-context');
-    const rows = [...(section?.querySelectorAll('.rs2row') || [])];
     if (!section || !section.querySelector('h2')?.textContent.includes('当前 S2 阵容样本')) return false;
-    if (!expected.length) return rows.length === 0 && section.textContent.includes('没有阵容包含');
-    return rows.length === expected.length && rows.every((row, i) => {
+    const rows = [...section.querySelectorAll('.rs2row')];
+    const variants = [...section.querySelectorAll('.rs2variant')];
+    const baseOK = expected.length ? rows.length === expected.length && rows.every((row, i) => {
       const want = expected[i];
       return row.dataset.rosterKey === want.key && row.querySelector('.rs2stats').textContent.includes(want.count.toLocaleString()) && row.querySelector('.rs2stats').textContent.includes(want.rate) && row.querySelector('.rs2stats').textContent.includes(want.avg) && row.querySelector('a')?.getAttribute('href') === '/comps#cp-s2-' + want.code;
-    });
+    }) : rows.length === 0 && section.textContent.includes('没有一套直接包含');
+    const variantOK = expectedVariants.length ? variants.length === expectedVariants.length && variants.every((row, i) => {
+      const want = expectedVariants[i];
+      return row.dataset.baseRosterKey === want.baseKey && row.dataset.variantAdd === want.add && row.dataset.variantRem === want.rem && row.querySelector('.rs2stats').textContent.includes(want.count.toLocaleString()) && row.querySelector('.rs2stats').textContent.includes(want.rate) && row.querySelector('.rs2stats').textContent.includes(want.avg) && row.querySelector('a')?.getAttribute('href') === '/comps#cp-s2-' + want.code;
+    }) : variants.length === 0;
+    return baseOK && variantOK && section.querySelector('.rs2note').textContent.includes('不代表路线成绩');
   })()`));
 }
 for (const route of ROUTES) { await go('/r/' + route.id, 500); await checkRouteS2Context(route); }
