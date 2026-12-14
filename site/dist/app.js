@@ -91,6 +91,17 @@ function statLine(s, o = {}) {
     ${o.noLabel ? '' : `<div class="src">${esc(s.label)} · <button data-note>数字怎么来的</button></div>`}`;
 }
 
+function routeStatsDate() {
+  const hit = String(FACTS.source || '').match(/(?:^|\D)(\d{8})(?=\s*读取)/);
+  if (!hit) return '';
+  const date = hit[1];
+  return `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}`;
+}
+function routeStatsSnapshot() {
+  const date = routeStatsDate();
+  return date ? `历史统计快照：${esc(date)}` : '历史统计快照日期暂缺';
+}
+
 const TIER = { top: ['首选', '选了这个棋手后的全部对局平均排在前 3.2 名以内'], ok: ['可以打', '比平均好一些'], avg: ['一般', '和平均差不多，别的打不了再考虑'] };
 function tierChip(t) { return `<span class="chip tier-${t}">${TIER[t][0]}</span>`; }
 function routeGroups() {
@@ -161,7 +172,7 @@ function homePage(q) {
   </section>
 
   <section class="wrap sec rv">
-    <div class="hdr"><div><h2 class="d">十套路线</h2><p>打法按当前卡面更新。名次是旧卡池中选了该棋手的全部对局，不是新版打法成绩。</p></div><a class="btn sm" href="/routes">全部路线</a></div>
+    <div class="hdr"><div><h2 class="d">十套路线</h2><p>打法按当前卡面更新。名次是旧卡池中选了该棋手的全部对局，不是新版打法成绩。${routeStatsSnapshot()}</p></div><a class="btn sm" href="/routes">全部路线</a></div>
     ${routeGroups()}
   </section>
 
@@ -217,7 +228,7 @@ function answerHTML(ban) {
   const p = picks[0];
   const r = p.r, f = F[r.id];
   const lo = L[p.lord];
-  const s = { avg: lo.avg, top3: lo.top3, win: lo.win, games: lo.games, label: `旧样本 · ${p.lord}的全部对局` };
+  const s = { avg: lo.avg, top3: lo.top3, win: lo.win, games: lo.games, label: `旧样本 · ${p.lord}的全部对局 · 截至 ${routeStatsDate() || '日期暂缺'}` };
   const alt = r.lords.filter((l) => l !== p.lord);
   const note = BANS[ban]?.note;
   return `
@@ -226,7 +237,7 @@ function answerHTML(ban) {
     <p class="idea">${esc(r.idea)}</p>
     ${ruler(s.avg)}
     ${statLine(s)}
-    <p class="share">打法按当前卡面更新；名次仅供旧版棋手表现参考。</p>
+    <p class="share">打法按当前卡面更新；名次仅供旧版棋手表现参考。${routeStatsSnapshot()}</p>
     <div class="acts">
       <a class="btn go" href="/play/${esc(r.id)}?lord=${esc(encodeURIComponent(p.lord))}">${I.play}开始对局</a>
       <a class="btn" href="/r/${esc(r.id)}">怎么打</a>
@@ -310,7 +321,7 @@ async function showAnswer(ban, o = {}) {
 // ---------- 页面：路线列表 ----------
 function routesPage() {
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>打法按当前卡面更新。名次是旧卡池中选了该棋手的全部对局，打成的、没打成的都算。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>打法按当前卡面更新。名次是旧卡池中选了该棋手的全部对局，打成的、没打成的都算。${routeStatsSnapshot()}</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
     ${routeGroups()}
   </section>
   ${s2PopularSection()}`;
@@ -404,7 +415,7 @@ function routePage(id) {
       <div class="lr">${lordsHTML}</div>
       ${ruler(s.avg)}
       ${statLine(s)}
-      <p class="share">旧版棋手表现，不是新版打法成绩。${f.done ? tierChip(f.tier) : '<span class="chip">新打法 · 暂无对局统计</span>'}</p>
+      <p class="share">旧版棋手表现，不是新版打法成绩。${routeStatsSnapshot()} ${f.done ? tierChip(f.tier) : '<span class="chip">新打法 · 暂无对局统计</span>'}</p>
       <div class="acts">
         <a class="btn go" href="/play/${esc(id)}?lord=${esc(encodeURIComponent(lordFor(r).lord))}">${I.play}开始对局</a>
         ${f.code ? `<button class="btn" data-code="${id}">${I.copy}阵容码</button>` : ''}

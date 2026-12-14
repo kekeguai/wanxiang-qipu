@@ -19,6 +19,11 @@ const { ROUTES } = await import(pathToFileURL(path.join(DIST, 'data/plan.js')).h
 const compsData = JSON.parse(readFileSync(path.join(DIST, 'data/comps.json'), 'utf8'));
 const compsMeta = compsData.meta;
 const compsRecords = compsData.records;
+const legacyStatsDate = (() => {
+  const hit = String(FACTS.source || '').match(/(?:^|\D)(\d{8})(?=\s*读取)/);
+  return hit ? `${hit[1].slice(0, 4)}-${hit[1].slice(4, 6)}-${hit[1].slice(6, 8)}` : '';
+})();
+const s2StatsDate = String(compsData.currentSeason?.meta?.statsFetchedAt || '').slice(0, 10);
 // 抽屉里按名称排，比对的期望值也按同一次排序取，免得被 cards.json 里的原始顺序干扰
 const noRoute = cardsSorted.filter((n) => !(FACTS.lords[n]?.routes || []).length);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -145,6 +150,7 @@ check('开局：默认「还没看到」并直接给方案', await ev(`document.
 await ev(`document.querySelector('[data-ban="三分之地"]').click()`); await sleep(500);
 check('开局：禁三分 → 香香 · 大河开团射', (await txt('#ans .for b')) === '香香' && (await txt('#ans h2')) === '大河开团射', await txt('#ans h2'));
 check('开局：主数字是棋手的全部对局', (await ev(`document.querySelector('#ans .src').textContent`)).includes('香香的全部对局') && (await txt('#ans .rnum')) === '3.2');
+check('开局：旧版主数字标明统计日期', (await txt('#ans .src')).includes(legacyStatsDate) && (await txt('#ans .share')).includes(legacyStatsDate));
 check('开局：地址记住禁用（可分享）', decodeURIComponent(await ev('location.search')) === '?ban=三分之地');
 await ev(`document.querySelector('[data-ban="大河流域"]').click()`); await sleep(500);
 check('开局：禁大河 → 孙小宾 · 孙小宾三分 · 3.1', (await txt('#ans .for b')) === '孙小宾' && (await txt('#ans h2')) === '孙小宾三分' && (await txt('#ans .rnum')) === '3.1');
@@ -172,6 +178,7 @@ await goHash('/route/kaituan');
 check('旧链接 #/route/ 跳到 /r/', (await ev(`location.pathname`)) === '/r/kaituan', await ev(`location.pathname`));
 await go('/r/lvbu');
 check('路线：标题与平均名次（孙小宾全部对局）', (await txt('.rhero h1')) === '孙小宾三分' && (await txt('.rhero .rnum')) === '3.1');
+check('路线：旧版主数字标明统计日期', (await txt('.rhero .share')).includes(legacyStatsDate));
 check('路线：「打成这套时」单独列出', (await ev(`document.querySelector('.facts').textContent`)).includes('打成这套时'));
 check('路线：打之前看 4 项', await ev(`document.querySelectorAll('.facts .fact').length`) === 4);
 check('路线：体检 5 项', await ev(`document.querySelectorAll('.check .ck').length`) === 5);
@@ -193,7 +200,7 @@ async function checkRouteS2Context(route) {
     const expected = ${JSON.stringify(expected.map((x) => ({ key: x.rosterKey, code: x.code, count: x.st.n, rate: cpPct(x.st.a), avg: x.st.m.toFixed(2) })))};
     const expectedVariants = ${JSON.stringify(expectedVariants)};
     const section = document.querySelector('#route-s2-context');
-    if (!section || !section.querySelector('h2')?.textContent.includes('当前 S2 阵容样本')) return false;
+    if (!section || !section.querySelector('h2')?.textContent.includes('当前 S2 阵容样本') || !section.querySelector('.hdr p')?.textContent.includes(${JSON.stringify(s2StatsDate)})) return false;
     const rows = [...section.querySelectorAll('.rs2row')];
     const variants = [...section.querySelectorAll('.rs2variant')];
     const baseOK = expected.length ? rows.length === expected.length && rows.every((row, i) => {
@@ -394,6 +401,7 @@ const metaC = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.getAt
 await go('/');
 check('SEO：首页标题与描述', (await ev(`document.title`)) === '王者万象棋攻略助手 - 万象棋谱' && (await metaC('meta[name="description"]')).startsWith('王者万象棋 S1 对局助手'), await ev(`document.title`));
 await go('/routes');
+check('路线总览：旧版主数字标明统计日期', (await txt('.hdr p')).includes(legacyStatsDate));
 await checkS2Recap('路线总览');
 check('SEO：路线页标题', (await ev(`document.title`)) === '王者万象棋强势阵容打法 - 万象棋谱', await ev(`document.title`));
 await go('/lords');
