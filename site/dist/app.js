@@ -787,6 +787,12 @@ function cpVariant(v, current = false) {
     <div class="stats">${v.n != null ? `<span>${v.n.toLocaleString()} 局</span>` : ''}${v.ar != null ? `<span>${rateLabel}<b>${cpPct(v.ar)}</b></span>` : ''}${v.m != null ? `<span>平均名次<b>${v.m.toFixed(1)}</b></span>` : ''}</div></li>`;
 }
 
+function cpSearchAttrs(r, group = [r]) {
+  const searchable = group.flatMap((x) => [x.name, ...(x.heroes || []), ...(x.lords || [])]).join(' ');
+  const lords = [...new Set(group.flatMap((x) => x.lords || []))];
+  return `data-comp-search="${esc(searchable)}" data-comp-lords="${esc(JSON.stringify(lords))}"`;
+}
+
 function cpCard(r, { current = false } = {}) {
   const st = r.st;
   const archived = archivedComp(r);
@@ -804,7 +810,7 @@ function cpCard(r, { current = false } = {}) {
     : '<button class="btn sm cpbtn" type="button" disabled>无阵容码</button>';
   const rt = cpRoute(r);
   const go = rt ? `<a class="cpgo" href="/r/${esc(rt.id)}" data-r="${esc(rt.id)}">去这里看打法 ${I.arrow}</a>` : '';
-  return `<article class="cp" id="${current ? 'cp-s2' : 'cp'}-${esc(r.code)}">
+  return `<article class="cp" data-comp-item data-comp-scope="${current ? 's2' : 'history'}" ${cpSearchAttrs(r)} id="${current ? 'cp-s2' : 'cp'}-${esc(r.code)}">
     <div class="cphd"><h3 class="d">${esc(r.name)}</h3>${archived ? '<span class="chip archived">含下架牌</span>' : ''}${r.preset ? '<span class="chip">官方预置</span>' : ''}</div>
     <div class="cpls">${r.lords.map(cpLord).join('')}<span class="src">社区阵容 ${esc(r.code)}</span></div>
     <div class="chs">${r.heroes.map(cpHero).join('')}</div>
@@ -859,15 +865,55 @@ function cpRank() {
     <ol class="cprs">${top.map((g, i) => {
     const r = g[0];
     const rt = cpRoute(r);
-    return `<li class="cpr">
+    const groupLords = [...new Set(g.flatMap((x) => x.lords || []))];
+    return `<li class="cpr" data-comp-topten ${cpSearchAttrs(r, g)}>
       <span class="rank">${i + 1}</span>
-      <div class="cprn"><b class="d">${esc(r.name)}</b><span class="cprl">${r.lords.map(cpLord).join('')}</span>${g.length > 1 ? `<span class="src">共 ${g.length} 套同阵容</span>` : ''}</div>
+      <div class="cprn"><b class="d">${esc(r.name)}</b><span class="cprl">${groupLords.map(cpLord).join('')}</span>${g.length > 1 ? `<span class="src">共 ${g.length} 套同阵容</span>` : ''}</div>
       ${ruler(r.st.m, { sm: true, dp: 2 })}
       <div class="cprst"><span>吃鸡<b>${cpPct(r.st.f)}</b></span><span>前三<b>${cpPct(r.st.t)}</b></span><span class="cprg">${r.st.n.toLocaleString()} 局</span></div>
       <div class="cpra">${rt ? `<a class="btn sm" href="/r/${esc(rt.id)}" data-r="${esc(rt.id)}">查看打法</a>` : `<span class="src">${archivedComp(r) ? '历史阵容 · 含下架牌' : '暂无对应打法'}</span>`}</div>
     </li>`;
-  }).join('')}</ol>
+  }).join('')}<li class="comp-rank-empty" data-comp-rank-empty hidden>当前筛选没有符合条件的历史前十阵容。</li></ol>
   </div>`;
+}
+
+function cpSearchControls() {
+  const records = [...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])];
+  const masters = [...new Set(records.flatMap((r) => r.lords || []))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  return `<section class="wrap sec comp-search" aria-label="阵容筛选">
+    <div class="comp-search-controls">
+      <div class="comp-search-field"><label for="comp-search">搜索阵容名、英雄或棋手</label><input id="comp-search" type="search" placeholder="输入阵容名、英雄或棋手" autocomplete="off" aria-describedby="comp-search-status comp-search-empty"></div>
+      <div class="comp-search-field"><label for="comp-lord">按棋手筛选</label><select id="comp-lord" aria-describedby="comp-search-status comp-search-empty"><option value="">全部棋手</option>${masters.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}</select></div>
+      <button class="btn sm" type="button" data-comp-clear>清除筛选</button>
+    </div>
+    <div class="comp-search-info"><p id="comp-search-status" class="small" role="status" aria-live="polite" aria-atomic="true"></p><p id="comp-search-empty" class="small comp-search-empty" hidden>没有找到符合条件的阵容，请换个关键词或棋手。</p></div>
+  </section>`;
+}
+
+function compsFill() {
+  const input = $('#comp-search'), select = $('#comp-lord');
+  if (!input || !select) return;
+  const query = input.value.trim().toLowerCase();
+  const lord = select.value;
+  const matches = (el) => {
+    const textMatch = !query || (el.dataset.compSearch || '').toLowerCase().includes(query);
+    let lords = [];
+    try { lords = JSON.parse(el.dataset.compLords || '[]'); } catch {}
+    return textMatch && (!lord || lords.includes(lord));
+  };
+  const s2 = $$('#s2-comps [data-comp-item]');
+  const historical = $$('#historical-comps [data-comp-item]');
+  const topTen = $$('#historical-comps [data-comp-topten]');
+  for (const el of [...s2, ...historical, ...topTen]) el.hidden = !matches(el);
+  const visibleS2 = s2.filter((el) => !el.hidden).length;
+  const visibleHistory = historical.filter((el) => !el.hidden).length;
+  const visibleTopTen = topTen.filter((el) => !el.hidden).length;
+  const status = $('#comp-search-status');
+  if (status) status.textContent = `S2 显示 ${visibleS2} / ${s2.length} 套 · 历史显示 ${visibleHistory} / ${historical.length} 套`;
+  const empty = $('#comp-search-empty');
+  if (empty) empty.hidden = visibleS2 + visibleHistory !== 0;
+  const rankEmpty = $('[data-comp-rank-empty]');
+  if (rankEmpty) rankEmpty.hidden = visibleTopTen !== 0;
 }
 
 function cpCurrentSeason() {
@@ -888,7 +934,7 @@ function compsPage() {
     return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
       <h2 class="d">阵容</h2><p>阵容数据没有载入，刷新一下试试。</p></section>`;
   }
-  return `${cpCurrentSeason()}<section id="historical-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
+  return `${cpSearchControls()}${cpCurrentSeason()}<section id="historical-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">历史阵容</h2><p>保留旧版官方社区阵容与 ${esc(String(m.statsFetchedAt || '').slice(0, 10))} 的统计快照，不与 S2 混算。</p></div></div>
     <div class="cpsum">共 ${recs.length} 套 · ${m.withStats || 0} 套有对局统计 · ${m.withVariants || 0} 套有变阵（${m.variantsTotal || 0} 条）${m.withRetiredHeroes ? ` · ${m.withRetiredHeroes} 套含下架牌，保留作历史记录` : ''}</div>
     ${cpRank()}
@@ -992,7 +1038,7 @@ function render(o = {}) {
   else if (a === 'r') { html = routePage(b); mount = () => routeMount(b); }
   else if (a === 'play') html = playPage(b, q);
   else if (a === 'lords') html = lordsPage();
-  else if (a === 'comps') html = compsPage();
+  else if (a === 'comps') { html = compsPage(); mount = compsFill; }
   else if (a === 'cards') { html = cardsPage(); mount = cardsFill; }
   else if (a === 'rules') html = rulesPage();
   else if (a === 'route') { go('/r/' + b, { replace: true }); return; }
@@ -1050,7 +1096,7 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-ban],[data-card],[data-lord],[data-code],[data-copy],[data-r],[data-note],[data-owned],[data-own],[data-own-clear],[data-step],[data-wake],[data-pivot],[data-ctab],[data-cfac],[data-ctier]');
+  const t = e.target.closest('[data-ban],[data-card],[data-lord],[data-code],[data-copy],[data-r],[data-note],[data-owned],[data-own],[data-own-clear],[data-step],[data-wake],[data-pivot],[data-ctab],[data-cfac],[data-ctier],[data-comp-clear]');
   if (!t) return;
   const d = t.dataset;
   if (d.ban) {
@@ -1090,6 +1136,7 @@ document.addEventListener('click', async (e) => {
   else if (d.ctab) { cq.tab = d.ctab; cq.tier = 0; $$('#ctab button').forEach((b) => b.classList.toggle('on', b.dataset.ctab === cq.tab)); $('#cfac').hidden = cq.tab !== 'heroes'; $$('#ctier button').forEach((b) => b.classList.toggle('on', +b.dataset.ctier === 0)); cardsFill(); }
   else if (d.cfac) { cq.fac = d.cfac; $$('#cfac button').forEach((b) => b.classList.toggle('on', b.dataset.cfac === cq.fac)); cardsFill(); }
   else if (d.ctier != null) { cq.tier = +d.ctier; $$('#ctier button').forEach((b) => b.classList.toggle('on', +b.dataset.ctier === cq.tier)); cardsFill(); }
+  else if ('compClear' in d) { $('#comp-search').value = ''; $('#comp-lord').value = ''; compsFill(); $('#comp-search').focus(); }
 });
 let ownDirty = false;
 sheet.addEventListener('close', () => {
@@ -1099,7 +1146,8 @@ sheet.addEventListener('close', () => {
   lastKey = '';
   render({ keepScroll: true, step: true });
 });
-document.addEventListener('input', (e) => { if (e.target.id === 'cq') { cq.q = e.target.value; cardsFill(); } });
+document.addEventListener('input', (e) => { if (e.target.id === 'cq') { cq.q = e.target.value; cardsFill(); } else if (e.target.id === 'comp-search') compsFill(); });
+document.addEventListener('change', (e) => { if (e.target.id === 'comp-lord') compsFill(); });
 document.addEventListener('keydown', (e) => {
   const id = playId();
   if (!id || sheet.open || e.target.closest?.('input,textarea')) return;
