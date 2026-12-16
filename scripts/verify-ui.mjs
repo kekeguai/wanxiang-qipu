@@ -418,7 +418,7 @@ if (s2) {
   check('S2：版本、近 7 天和更新日期独立显示', (await txt('#s2-comps h2')) === 'S2 全服统计' && (await txt('#s2-comps .hdr p')).includes(s2.meta.version) && (await txt('#s2-comps .hdr p')).includes(`近 ${s2.meta.windowDays} 天`) && (await txt('#s2-comps .hdr p')).includes(s2.meta.statsFetchedAt.slice(0, 10)));
   check('S2：当前数据只列完整核对过的阵容', await ev(`document.querySelectorAll('#s2-comps .cp').length`) === s2.records.length);
   const s2Coverage = await txt('#s2-comps .cpsum');
-  check('S2：说明首屏、官网匹配、核准收录和排除数', s2Coverage.includes(`首屏 ${s2.meta.discoveryCount} 套`) && s2Coverage.includes(`${s2.meta.officialMatchCount} 套与官网`) && s2Coverage.includes(`本次收录 ${s2.meta.matchedCount} 套、${s2.meta.variantsTotal} 条变阵`) && (s2.meta.excludedCount === 0 || s2Coverage.includes(`有 ${s2.meta.excludedCount} 套详情`)));
+  check('S2：区分候选来源与全服统计，并显示官方核对范围', s2.meta.discoveryScope === 'topPlayers' && s2.meta.statsScope === 'allPlayers' && s2Coverage.includes(`从「顶尖棋手」来源按最低 ${s2.meta.discoveryMinimumCount} 场筛得 ${s2.meta.discoveryTotal} 组（${s2.meta.discoveryPageCount} 页），统计口径为全服`) && s2Coverage.includes(`本次抓取的腾讯官网阵容 ${s2.meta.officialFeedPages} 页、${s2.meta.officialFeedRecords} 套`) && s2Coverage.includes(`${s2.meta.officialMatchCount} 组英雄名单完全一致`) && s2Coverage.includes(`详情核验后收录 ${s2.meta.matchedCount} 套`) && s2Coverage.includes(`共 ${s2.meta.variantsTotal} 条变阵`));
   check('S2：主阵容是登场率，变阵是阵容组内占比', await ev(`(() => {
     const overview = [...document.querySelectorAll('#s2-comps .cp > .stats')];
     const variants = [...document.querySelectorAll('#s2-comps .cpv .stats')];

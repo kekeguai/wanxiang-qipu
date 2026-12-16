@@ -205,7 +205,8 @@ const out = {
 
 const text = JSON.stringify(out) + '\n';
 const bytes = Buffer.byteLength(text, 'utf8');
-const gzipBytes = zlib.gzipSync(Buffer.from(JSON.stringify(out, null, 2) + '\n')).length;
+// Compress the exact compact JSON that writeFileSync emits and clients receive.
+const gzipBytes = zlib.gzipSync(Buffer.from(text)).length;
 if (bytes > MAX_RAW_BYTES || gzipBytes > MAX_GZIP_BYTES) {
   console.error(`输出 ${bytes} 字节（gzip ${gzipBytes}），超过上限（原始 ${MAX_RAW_BYTES} / gzip ${MAX_GZIP_BYTES}）。先看是哪部分涨了，别靠删字段硬压。`);
   process.exit(1);
