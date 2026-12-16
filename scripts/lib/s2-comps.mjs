@@ -31,14 +31,35 @@ export function buildS2Comps(snapshot, cards) {
   fail(verifiedS2Versions.has(m.version), '未核实的 S2 详情版本：' + (m.version ?? '缺失'));
   fail(/^\d{8}$/.test(m.cardSnapshot) && /^\d{8}$/.test(cards?.meta?.snapshot) && m.cardSnapshot <= cards.meta.snapshot, '官方卡池快照日期不符');
   const { discoveryKeys, matchedKeys } = m;
-  fail(unique(discoveryKeys) && discoveryKeys.length > 0 && discoveryKeys.every(keyFormat), '没有完整的首屏发现键');
+  fail(unique(discoveryKeys) && discoveryKeys.length > 0 && discoveryKeys.every(keyFormat), '没有完整的候选发现键');
   const discovered = new Set(discoveryKeys);
   fail(unique(matchedKeys) && matchedKeys.length > 0 && matchedKeys.every((k) => discovered.has(k)), '官网交集未按有效阵容键保存');
+  if (m.discoveryPageCount !== undefined || m.discoveryMinimumCount !== undefined || m.discoveryTotal !== undefined) {
+    const pages = m.discoveryPages;
+    fail(positiveInt(m.discoveryPageCount) && positiveInt(m.discoveryMinimumCount) &&
+      positiveInt(m.discoveryPageSize) && m.discoveryTotal === discoveryKeys.length &&
+      m.discoveryPageCount === Math.ceil(m.discoveryTotal / m.discoveryPageSize) &&
+      Array.isArray(pages) && pages.length === m.discoveryPageCount &&
+      pages.every((p, i) => p?.page === i + 1 && p.returnedTotal === m.discoveryTotal &&
+        positiveInt(p.returnedCount) && isoDateTime(p.observedAt)) &&
+      pages.reduce((n, p) => n + p.returnedCount, 0) === m.discoveryTotal, '统计候选分页覆盖不完整或不一致');
+  }
+  if (m.officialFeedPages !== undefined || m.officialFeedRecords !== undefined) {
+    fail(positiveInt(m.officialFeedPages) && positiveInt(m.officialFeedPageSize) &&
+      positiveInt(m.officialFeedRecords) && m.officialFeedRecords === m.officialFeedPages * m.officialFeedPageSize,
+      '官方阵容分页元数据不完整或不一致');
+  }
   // 明确记录详情返回不同阵容的键；不能把未请求的阵容算作无变阵或已忽略。
   const excluded = m.excluded ?? [];
   const excludedKeys = new Set();
   fail(Array.isArray(excluded), '详情排除表无效');
   const matchedSet = new Set(matchedKeys);
+  if (m.unmatchedKeys !== undefined) {
+    const unmatchedKeys = m.unmatchedKeys;
+    const unmatchedSet = new Set(unmatchedKeys);
+    fail(unique(unmatchedKeys) && unmatchedKeys.every((k) => discovered.has(k) && !matchedSet.has(k)) &&
+      unmatchedSet.size + matchedSet.size === discovered.size, '未匹配候选与官方交集不互斥或不完整');
+  }
   for (const x of excluded) {
     fail(matchedSet.has(x.rosterKey) && !excludedKeys.has(x.rosterKey) && x.reason === 'response-roster-mismatch' && keyFormat(x.returnedKey) && x.returnedKey !== x.rosterKey && isoDateTime(x.observedAt), '没有可靠的详情阵容排除证据');
     excludedKeys.add(x.rosterKey);
@@ -95,5 +116,5 @@ export function buildS2Comps(snapshot, cards) {
   });
   records.sort((a, b) => b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en'));
   const dates = records.map((r) => r.fetchedAt).sort();
-  return { meta: { season: m.season, version: m.version, source: m.source, statsScope: m.statsScope, windowDays: m.windowDays, discoveryCount: discoveryKeys.length, officialMatchCount: matchedKeys.length, excludedCount: excluded.length, matchedCount: records.length, variantsTotal: records.reduce((n, r) => n + r.vars.length, 0), sampledFrom: dates[0], statsFetchedAt: dates.at(-1) }, records };
+  return { meta: { season: m.season, version: m.version, source: m.source, statsScope: m.statsScope, windowDays: m.windowDays, discoveryCount: discoveryKeys.length, discoveryScope: m.discoveryScope ?? null, discoveryMinimumCount: m.discoveryMinimumCount ?? null, discoveryPageCount: m.discoveryPageCount ?? null, discoveryTotal: m.discoveryTotal ?? null, officialFeedPages: m.officialFeedPages ?? null, officialFeedRecords: m.officialFeedRecords ?? null, officialMatchCount: matchedKeys.length, excludedCount: excluded.length, matchedCount: records.length, variantsTotal: records.reduce((n, r) => n + r.vars.length, 0), sampledFrom: dates[0], statsFetchedAt: dates.at(-1) }, records };
 }

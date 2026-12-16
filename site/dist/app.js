@@ -922,7 +922,7 @@ function cpCurrentSeason() {
   const m = s2.meta;
   return `<section id="s2-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr"><div><h2 class="d">S2 全服统计</h2><p>万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
-    <div class="cpsum">榜单首屏 ${esc(m.discoveryCount)} 套中，${esc(m.officialMatchCount)} 套与官网阵容的英雄一致。本次收录 ${esc(m.matchedCount)} 套、${esc(m.variantsTotal)} 条变阵。${m.excludedCount ? `有 ${esc(m.excludedCount)} 套详情返回了不同阵容，未收录。` : ''}每套的统计和变阵来自同一份详情，变阵占比按该阵容组的场次计算。</div>
+    <div class="cpsum">从「顶尖棋手」来源按最低 ${esc(m.discoveryMinimumCount ?? '—')} 场筛得 ${esc(m.discoveryTotal ?? m.discoveryCount)} 组（${esc(m.discoveryPageCount ?? '—')} 页），统计口径为全服。对照本次抓取的腾讯官网阵容 ${esc(m.officialFeedPages ?? '—')} 页、${esc(m.officialFeedRecords ?? '—')} 套，${esc(m.officialMatchCount)} 组英雄名单完全一致；详情核验后收录 ${esc(m.matchedCount)} 套，其余候选不收录。共 ${esc(m.variantsTotal)} 条变阵。</div>
     <div class="cpgrid">${s2.records.map((r) => cpCard(r, { current: true })).join('')}</div>
   </section>`;
 }

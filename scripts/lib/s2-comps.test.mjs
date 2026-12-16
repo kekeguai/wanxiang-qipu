@@ -108,3 +108,34 @@ test('excludes a documented roster mismatch, but not an unverified missing sampl
   d.meta.excluded[0].returnedKey = '2|10|30';
   assert.throws(() => buildS2Comps(d, cards), /没有可靠的详情阵容排除证据/);
 });
+
+test('preserves and validates multi-page discovery and official-feed scope', () => {
+  const d = fixture();
+  Object.assign(d.meta, {
+    discoveryMinimumCount: 10, discoveryPageCount: 1, discoveryPageSize: 12, discoveryTotal: 2,
+    discoveryPages: [{ page: 1, observedAt: '2026-12-10T07:30:00.000Z', returnedTotal: 2, returnedCount: 2 }],
+    officialFeedPages: 25, officialFeedPageSize: 20, officialFeedRecords: 500,
+  });
+  const current = buildS2Comps(d, cards);
+  assert.equal(current.meta.discoveryMinimumCount, 10);
+  assert.equal(current.meta.discoveryScope, null);
+  assert.equal(current.meta.discoveryPageCount, 1);
+  assert.equal(current.meta.discoveryTotal, 2);
+  assert.equal(current.meta.officialFeedPages, 25);
+  assert.equal(current.meta.officialFeedRecords, 500);
+  d.meta.discoveryTotal = 1;
+  assert.throws(() => buildS2Comps(d, cards), /分页覆盖不完整或不一致/);
+  d.meta.discoveryTotal = 2;
+  d.meta.discoveryPages = [];
+  assert.throws(() => buildS2Comps(d, cards), /分页覆盖不完整或不一致/);
+});
+
+test('requires unmatched keys to be the exact disjoint remainder', () => {
+  const d = fixture();
+  d.meta.unmatchedKeys = ['2|10|30'];
+  assert.doesNotThrow(() => buildS2Comps(d, cards));
+  d.meta.unmatchedKeys = [];
+  assert.throws(() => buildS2Comps(d, cards), /未匹配候选与官方交集不互斥或不完整/);
+  d.meta.unmatchedKeys = ['2|10|20'];
+  assert.throws(() => buildS2Comps(d, cards), /未匹配候选与官方交集不互斥或不完整/);
+});
