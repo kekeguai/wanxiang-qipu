@@ -125,7 +125,7 @@ check('阵容：百分比不足 1% 保留一位小数', cpPct(0.004) === '0.4%',
 // 从生成数据独立计算期望顺序，而不是复用待测的前端选择器。
 const s2Recap = compsData.currentSeason;
 const s2RecapExpected = s2Recap?.meta?.season === 'S2' && s2Recap.meta.statsScope === 'allPlayers' ? [...s2Recap.records]
-  .sort((a, b) => b.st.a - a.st.a || b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en')).slice(0, 6)
+  .sort((a, b) => b.st.a - a.st.a || b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en')).slice(0, 10)
   .map((r) => ({ key: r.rosterKey, name: r.name, heroes: r.heroes.join('、'), rate: (r.st.a * 100).toFixed(2) + '%', avg: r.st.m.toFixed(2), n: r.st.n })) : [];
 async function checkS2Recap(page) {
   check(`${page}：热门回顾只用 S2 全服样本，按登场率排列`, await ev(`(() => {
