@@ -801,7 +801,7 @@ function cpCard(r, { current = false } = {}) {
     : '<div class="src">暂无统计</div>';
   const vars = Array.isArray(r.vars)
     ? r.vars.length
-      ? `<details class="cpv"><summary>查看变阵 <b>${r.vars.length}</b></summary><ol>${r.vars.map((v) => cpVariant(v, current)).join('')}</ol></details>`
+      ? `<details class="cpv" data-lazy-variants data-comp-scope="${current ? 's2' : 'history'}" data-comp-code="${esc(r.code)}"><summary>查看变阵 <b>${r.vars.length}</b></summary><ol></ol></details>`
       : '<div class="src">查过，这套没有变阵</div>'
     : '';
   // 阵容码就是这条记录的 code（lineupCode）。预置阵容的短编号也能导入，同样给复制。
@@ -823,6 +823,18 @@ function cpCard(r, { current = false } = {}) {
 // 只用 datawxq 的统计（脚本已经按这个来源过滤过，st 为 null 的进不来），按平均名次升序。
 // 平均名次越低越好；同分时场次多的排前面（样本更实）。
 const CP_TOP = 10;
+// 变阵明细只在展开时生成；阵容记录仍可直接搜索。
+document.addEventListener('toggle', (e) => {
+  const details = e.target;
+  if (details?.tagName !== 'DETAILS' || !details.open || !('lazyVariants' in details.dataset)) return;
+  const records = details.dataset.compScope === 's2' ? COMPS.currentSeason?.records : COMPS.records;
+  const record = records?.find((x) => x.code === details.dataset.compCode);
+  const list = details.querySelector('ol');
+  if (!record || !Array.isArray(record.vars) || !list) return;
+  list.innerHTML = record.vars.map((v) => cpVariant(v, details.dataset.compScope === 's2')).join('');
+  delete details.dataset.lazyVariants;
+}, true);
+
 function cpTop() {
   const groups = new Map();
   for (const r of COMPS.records || []) {
