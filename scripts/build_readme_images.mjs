@@ -9,6 +9,7 @@ import { createReadStream, existsSync, statSync, mkdirSync, writeFileSync, rmSyn
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveInside } from './lib/path-containment.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'site/dist');
@@ -24,9 +25,9 @@ const server = createServer((req, res) => {
   let rel; try { rel = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); res.end(); return; }
   const [base, sub] = rel.startsWith('/_docs/') ? [SRC, rel.slice(6)] : [DIST, rel];
   const sub0 = sub.endsWith('/') ? sub + 'index.html' : sub;
-  let file = path.join(base, sub0);
+  let file = resolveInside(base, sub0);
   // History 路由：没有扩展名的路径交给 index.html
-  if (!file.startsWith(base) || !existsSync(file) || !statSync(file).isFile()) {
+  if (!file || !existsSync(file) || !statSync(file).isFile()) {
     if (path.extname(sub0)) { res.writeHead(404); res.end(); return; }
     file = path.join(DIST, 'index.html');
   }
