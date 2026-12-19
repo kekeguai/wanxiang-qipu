@@ -522,7 +522,9 @@ function codeBlock(r, c) {
   </div>`;
 }
 
-async function routeMount(id) {
+let routeMountSeq = 0;
+
+async function routeMount(id, seq = ++routeMountSeq) {
   const r = R[id];
   if (!r) return;
   const f = F[id];
@@ -535,6 +537,11 @@ async function routeMount(id) {
   const img = new Image();
   img.src = f.splash.src;
   await img.decode().catch(() => {});
+  // 图片解码期间可能发生路由切换。旧任务不能再操作已经替换的 canvas。
+  if (seq !== routeMountSeq || !cv.isConnected || $('#rgl') !== cv) {
+    g.destroy();
+    return;
+  }
   if (!g.ok) {
     $('#rstage').insertAdjacentHTML('afterbegin', `<img class="still" alt="" src="${esc(f.splash.src)}" style="object-position:${f.splash.fx}% 30%">`);
     return;
