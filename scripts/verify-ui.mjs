@@ -8,6 +8,7 @@ import { createReadStream, existsSync, openSync, readFileSync, statSync } from '
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { resolveInside } from './lib/path-containment.mjs';
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../site/dist');
 // 「我有的棋手」名单必须覆盖官方卡池全部棋手，数量跟着 cards.json 走，不写死 19 或 21。
 const cardsData = JSON.parse(readFileSync(path.join(DIST, 'data/cards.json'), 'utf8'));
@@ -33,11 +34,11 @@ if (!BASE) {
   server = createServer((req, res) => {
     let rel; try { rel = decodeURIComponent(req.url.split('?')[0]); } catch { res.writeHead(400); res.end(); return; }
     const rel0 = rel.endsWith('/') ? rel + 'index.html' : rel;
-    const isFile = (p) => p.startsWith(DIST) && existsSync(p) && statSync(p).isFile();
-    let file = path.join(DIST, rel0);
+    const isFile = (p) => p && existsSync(p) && statSync(p).isFile();
+    let file = resolveInside(DIST, rel0);
     let status = 200;
     // 和 vercel.json 的 rewrite 一致：先找文件，再找 <path>/index.html，都没有就 404.html
-    if (!isFile(file) && !path.extname(rel0)) file = path.join(DIST, rel0, 'index.html');
+    if (!isFile(file) && !path.extname(rel0)) file = resolveInside(DIST, path.join(rel0, 'index.html'));
     if (!isFile(file)) { file = path.join(DIST, '404.html'); status = 404; }
     res.writeHead(status, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
     createReadStream(file).pipe(res);
@@ -390,9 +391,9 @@ check('阵容榜：下架牌不链接现役攻略，未匹配的行写明', awai
 check('阵容：有统计的显示登场率和平均名次', await ev(`(() => { const s = document.querySelector('#historical-comps .cp .stats'); return !!s && s.textContent.includes('登场率') && s.textContent.includes('平均名次'); })()`));
 check('阵容：没有统计的写「暂无统计」且不出现 0', await ev(`(() => { const s = [...document.querySelectorAll('#historical-comps .cp .src')].find(x => x.textContent === '暂无统计'); if (!s) return false; const cp = s.closest('.cp'); return !cp.querySelector('.stats') && !/\\b0%/.test(cp.textContent); })()`));
 check('阵容：英雄图标已加载', await ev(`(async () => { const i = document.querySelector('#historical-comps .cpgrid .chi img'); if (!i) return false; i.scrollIntoView({ block: 'center' }); await Promise.race([i.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); return i.naturalWidth > 0; })()`));
-check('阵容：变阵折叠面板与数据一致', await ev(`document.querySelectorAll('#historical-comps .cp details.cpv').length`) === compsRecords.filter((r) => Array.isArray(r.vars)).length);
+check('阵容：变阵详情按需渲染', await ev(`(() => { const ds = [...document.querySelectorAll('#historical-comps .cp details.cpv')]; return ds.length === ${compsRecords.filter((r) => Array.isArray(r.vars)).length} && ds.every(d => !d.querySelector('li') && 'lazyVariants' in d.dataset); })()`));
 await ev(`(() => { const d = document.querySelector('#historical-comps .cp details.cpv'); d.open = true; })()`); await sleep(300);
-check('阵容：展开变阵显示换人和场次', await ev(`(() => { const d = document.querySelector('#historical-comps .cp details.cpv'); const li = d.querySelector('li'); return d.open && !!li && (li.querySelector('.sw b.up') || li.querySelector('.sw b.dn')) && li.textContent.includes('局'); })()`));
+check('阵容：展开变阵时显示换人和场次', await ev(`(() => { const d = document.querySelector('#historical-comps .cp details.cpv'); const li = d.querySelector('li'); return d.open && !!li && !('lazyVariants' in d.dataset) && (li.querySelector('.sw b.up') || li.querySelector('.sw b.dn')) && li.textContent.includes('局'); })()`));
 await ev(`document.querySelector('#historical-comps .cp .chi[data-card]').click()`); await sleep(400);
 check('阵容：点英雄开查牌抽屉', await ev(`document.querySelector('#sheet').open && !!document.querySelector('#panel h2')`));
 await ev(`document.querySelector('#sheet').close()`);
@@ -419,19 +420,19 @@ if (s2) {
   check('S2：当前数据只列完整核对过的阵容', await ev(`document.querySelectorAll('#s2-comps .cp').length`) === s2.records.length);
   const s2Coverage = await txt('#s2-comps .cpsum');
   check('S2：区分候选来源与全服统计，并显示官方核对范围', s2.meta.discoveryScope === 'topPlayers' && s2.meta.statsScope === 'allPlayers' && s2Coverage.includes(`从「顶尖棋手」来源按最低 ${s2.meta.discoveryMinimumCount} 场筛得 ${s2.meta.discoveryTotal} 组（${s2.meta.discoveryPageCount} 页），统计口径为全服`) && s2Coverage.includes(`本次抓取的腾讯官网阵容 ${s2.meta.officialFeedPages} 页、${s2.meta.officialFeedRecords} 套`) && s2Coverage.includes(`${s2.meta.officialMatchCount} 组英雄名单完全一致`) && s2Coverage.includes(`详情核验后收录 ${s2.meta.matchedCount} 套`) && s2Coverage.includes(`共 ${s2.meta.variantsTotal} 条变阵`));
-  check('S2：主阵容是登场率，变阵是阵容组内占比', await ev(`(() => {
+  check('S2：变阵折叠时只显示组内条数，不生成明细 DOM', await ev(`(() => {
     const overview = [...document.querySelectorAll('#s2-comps .cp > .stats')];
-    const variants = [...document.querySelectorAll('#s2-comps .cpv .stats')];
-    return overview.length === ${s2.records.length} && variants.length === ${s2.meta.variantsTotal} &&
-      overview.every((el) => el.textContent.includes('登场率') && !el.textContent.includes('阵容组内占比')) &&
-      variants.every((el) => el.textContent.includes('阵容组内占比') && !el.textContent.includes('登场率')) &&
-      [...document.querySelectorAll('#historical-comps .cpv .stats')].every((el) => !el.textContent.includes('阵容组内占比'));
+    const details = [...document.querySelectorAll('#s2-comps .cpv')];
+    const total = details.reduce((n, d) => n + Number(d.querySelector('summary b')?.textContent || 0), 0);
+    return overview.length === ${s2.records.length} && details.every(d => !d.querySelector('li') && 'lazyVariants' in d.dataset) && total === ${s2.meta.variantsTotal} && overview.every(el => el.textContent.includes('登场率') && !el.textContent.includes('阵容组内占比'));
   })()`));
+  await ev(`(() => { const d = document.querySelector('#s2-comps .cpv'); d.open = true; })()`); await sleep(300);
+  check('S2：打开变阵后才显示组内占比', await ev(`(() => { const d = document.querySelector('#s2-comps .cpv'); const stats = d.querySelector('.stats'); return d.open && !!stats && !('lazyVariants' in d.dataset) && stats.textContent.includes('阵容组内占比') && !stats.textContent.includes('登场率'); })()`));
   check('S2：卡片用自己的场次和变阵数，且不与历史 ID 冲突', await ev(`(() => {
     const want = ${JSON.stringify(s2.records.map((r) => ({ code: r.code, games: r.st.n, variants: r.vars.length })))};
     return want.every((r) => {
       const card = document.getElementById('cp-s2-' + r.code);
-      return !!card?.closest('#s2-comps') && !card.querySelector('.archived') && card.querySelector('.stats').textContent.includes(r.games.toLocaleString() + ' 局') && card.querySelectorAll('.cpv ol li').length === r.variants;
+      return !!card?.closest('#s2-comps') && !card.querySelector('.archived') && card.querySelector('.stats').textContent.includes(r.games.toLocaleString() + ' 局') && Number(card.querySelector('.cpv summary b')?.textContent || 0) === r.variants;
     });
   })()`));
 } else check('S2：没有采样文件时不显示空区块', !(await ev(`!!document.querySelector('#s2-comps')`)));
