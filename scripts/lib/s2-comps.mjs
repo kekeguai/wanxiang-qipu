@@ -13,6 +13,7 @@ const ratio = (v) => Number.isFinite(v) && v >= 0 && v <= 1;
 const rank = (v) => Number.isFinite(v) && v >= 1 && v <= 6;
 const positiveInt = (v) => Number.isSafeInteger(v) && v > 0;
 const idsToNames = (ids, names) => ids.map((id) => names.get(id));
+const insufficientSampleMessage = '该阵容的数据样本过少，请调整时间或最小场次';
 const officialFeed = /^https:\/\/game\.gtimg\.cn\/images\/amside\/ide_timer\/(?:598252_oslineupbyrecommend|600264_oslineupbyhot)_pro_[1-9]\d*\.js$/;
 
 // 官方天赋数据提供特殊变阵卡的确切 ID：红豆之托关联王维，始祖熊灵天赋关联始祖熊灵。
@@ -23,7 +24,7 @@ const officialTalentVariants = new Map([
 ]);
 
 // 只列出已从实际 S2 详情请求确认过的版本，不从版本号格式推断赛季。
-const verifiedS2Versions = new Set(['v261210']);
+const verifiedS2Versions = new Set(['v261210', 'v261217']);
 
 export function buildS2Comps(snapshot, cards) {
   const m = snapshot?.meta;
@@ -61,7 +62,15 @@ export function buildS2Comps(snapshot, cards) {
       unmatchedSet.size + matchedSet.size === discovered.size, '未匹配候选与官方交集不互斥或不完整');
   }
   for (const x of excluded) {
-    fail(matchedSet.has(x.rosterKey) && !excludedKeys.has(x.rosterKey) && x.reason === 'response-roster-mismatch' && keyFormat(x.returnedKey) && x.returnedKey !== x.rosterKey && isoDateTime(x.observedAt), '没有可靠的详情阵容排除证据');
+    const validEvidence = x?.reason === 'response-roster-mismatch'
+      ? keyFormat(x.returnedKey) && x.returnedKey !== x.rosterKey && isoDateTime(x.observedAt)
+      : x?.reason === 'insufficient-sample'
+        ? x.status === 200 && x.code === 42000 && x.message === insufficientSampleMessage && isoDateTime(x.observedAt) &&
+          x.query?.version === m.version && x.query.gameType === m.gameType && x.query.time === m.windowDays &&
+          x.query.groupingMode === m.groupingMode && positiveInt(x.query.minimumCount) &&
+          x.query.minimumCount === m.discoveryMinimumCount && x.query.lineupKey === x.rosterKey
+        : false;
+    fail(x && typeof x === 'object' && matchedSet.has(x.rosterKey) && !excludedKeys.has(x.rosterKey) && validEvidence, '没有可靠的详情阵容排除证据');
     excludedKeys.add(x.rosterKey);
   }
   fail(Array.isArray(snapshot.rows) && snapshot.rows.length > 0 && snapshot.rows.length + excluded.length === matchedKeys.length, '缺少交集里的阵容详情');
