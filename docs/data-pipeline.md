@@ -64,6 +64,15 @@ python3 scripts/build_meta.py  # 取最新一次抓取 → site/dist/data/meta.j
 
 用无头 Chrome 像普通访客一样浏览 datawxq.com 的棋手榜和阵容榜（全部 + 每个禁用阵营），不调用网站的签名接口。
 
+历史阵容统计单独刷新，当前维护口径是万象大赛 `gameType=2`、近 7 天、`allPlayers`。脚本会用真实鼠标事件点选比赛模式与最小场次筛选，逐页滚动加载。按用户会话指定的约 30 秒节奏运行，不能与其他 datawxq 抓取并发：
+
+```sh
+node scripts/fetch_stats.mjs --game-type 2 --gap 30000 --settle 3000 --first-wait 15000
+node scripts/merge_stats.mjs --in snapshots/probe-stats/<本次抓取输出文件>.json
+```
+
+先核对抓取输出里的 `query.gameType`、`query.time` 和 `statisticsScope`，再合并完整快照。`--game-type 170` 是巅峰赛，不能混入万象大赛历史统计。遇到访问拒绝、验证码或风控响应，脚本会停止并保留本地诊断快照。
+
 ## 5. 检索器
 
 ```sh

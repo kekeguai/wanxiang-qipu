@@ -4,7 +4,7 @@ const ANTI_BOT_PATTERNS = [
   /请联系站长/,
   /风控/,
   /访问过于频繁/,
-  /42000/,
+  /(?:\bcode\b|错误码|状态码)["']?\s*[:：=]?\s*["']?42000\b(?!\.)/i,
   /rate.?limit/i,
   /too many requests/i,
 ];

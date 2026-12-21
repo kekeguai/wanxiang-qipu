@@ -34,6 +34,26 @@ await check('fetch_stats 网络失败禁止写快照', () => assert.throws(
 await check('fetch_stats 完整 capture 批次可以继续', () => assert.deepEqual(
   assertCaptureBatchComplete({ caps: [{ status: 200 }], pending: [{ state: 'complete' }] }), [{ status: 200 }]));
 await check('fetch_stats 首次成功响应接受', () => assert.equal(findRejectedCapture([{ status: 200, json: { success: true } }]), null));
+for (const code of [42000, '42000']) {
+  await check(`fetch_stats 识别 ${typeof code} 业务错误码 42000`, () => assert.match(findRejectedCapture([
+    { status: 200, json: { success: false, code } },
+  ]).message, /风控拒绝/));
+}
+for (const text of ['错误码：42000', '状态码 42000', 'request code = "42000"']) {
+  await check(`识别明确错误码文本 ${text}`, () => assert.equal(isAntiBotMessage(text), true));
+}
+await check('普通数字和 ID 含 42000 不误判为风控', () => {
+  assert.equal(isAntiBotMessage('42000'), false);
+  assert.equal(findRejectedCapture([{
+    status: 200,
+    json: { success: true, code: 0, data: { count: 42000, total: 142000, average: 0.420001, id: 'record-42000-1' } },
+  }]), null);
+});
+await check('其他业务错误码含 42000 不误判为风控', () => {
+  for (const code of [142000, 420001, 42000.5, '42000suffix']) {
+    assert.equal(isAntiBotMessage(JSON.stringify({ code })), false);
+  }
+});
 await check('fetch_stats 后续页风控拒绝被识别', () => assert.match(findRejectedCapture([
   { status: 200, json: { success: true } },
   { status: 200, text: '42000 请求参数异常', json: { success: false } },
