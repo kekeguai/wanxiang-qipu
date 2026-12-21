@@ -71,7 +71,15 @@ node scripts/fetch_stats.mjs --game-type 2 --gap 30000 --settle 3000 --first-wai
 node scripts/merge_stats.mjs --in snapshots/probe-stats/<本次抓取输出文件>.json
 ```
 
-先核对抓取输出里的 `query.gameType`、`query.time` 和 `statisticsScope`，再合并完整快照。`--game-type 170` 是巅峰赛，不能混入万象大赛历史统计。遇到访问拒绝、验证码或风控响应，脚本会停止并保留本地诊断快照。
+先核对抓取输出里的 `query.gameType`、`query.time` 和 `statisticsScope`，再合并完整快照。`--game-type 170` 是巅峰赛，不能混入万象大赛历史统计。每次运行会在 `snapshots/probe-stats/` 忽略目录保存包含原始响应正文的本地 JSONL 取证，先落盘再分类。遇到访问拒绝、验证码或风控响应，脚本停止后续 UI 操作，保留本地证据，禁止重试或改口径。
+
+可以只做首屏/模式诊断而不点场次筛选或加载分页：
+
+```sh
+node scripts/fetch_stats.mjs --game-type 2 --gap 30000 --settle 3000 --first-wait 15000 --diagnose
+```
+
+若首屏默认查询就被拒绝，脚本会在改变模式前停止。遇到拒绝后不再发送后续请求或重试。取证文件包含完整响应正文和站点返回字段，只保留在本机忽略目录。
 
 ## 5. 检索器
 

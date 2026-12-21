@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { assertCaptureBatchComplete, findRejectedCapture } from './lib/antibot.mjs';
+import { createResponseEvidenceWriter, installStatsResponseCapture } from './lib/response-evidence.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHROME_CANDIDATES = [
@@ -21,13 +22,14 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium',
 ].filter(Boolean);
 
-const USAGE = 'usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 500] [--game-type 2] [--gap 30000] [--settle 1000] [--first-wait 15000]';
+const USAGE = 'usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 500] [--game-type 2] [--gap 30000] [--settle 1000] [--first-wait 15000] [--diagnose]';
 const opts = {
   out: (() => {
     const ts = new Date().toISOString().replace(/[:.]/g, '').slice(0, 15);
     return path.join(ROOT, 'snapshots', 'probe-stats', `stats-${ts}.json`);
   })(),
   maxPages: 500,
+  diagnose: false,
   gameType: '2',
   gap: 30000,       // 每次页面操作之间的等待（ms）
   settle: 1000,     // 等待请求落定的轮询间隔（ms）
@@ -51,6 +53,8 @@ const opts = {
         process.exit(2);
       }
       opts.maxPages = v;
+    } else if (a === '--diagnose') {
+      opts.diagnose = true;
     } else if (a === '--game-type') {
       const v = argv[++i];
       if (!v || v.startsWith('--') || !/^\d+$/.test(v)) {
@@ -103,6 +107,14 @@ for (const r of comps.records) {
   const k = rosterKey(r.heroList);
   wanted.set(k, (wanted.get(k) || 0) + 1);
 }
+const evidenceRoot = path.join(ROOT, 'snapshots', 'probe-stats');
+fs.mkdirSync(evidenceRoot, { recursive: true });
+const evidenceDir = fs.mkdtempSync(path.join(evidenceRoot, 'capture-'));
+const evidencePath = path.join(evidenceDir, 'responses.jsonl');
+const saveResponseEvidence = createResponseEvidenceWriter(evidencePath, {
+  startedAt: new Date().toISOString(), desiredGameType: opts.gameType, gap: opts.gap,
+});
+console.log('response evidence:', path.relative(ROOT, evidencePath));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const port = 9000 + Math.floor(Math.random() * 900);
@@ -155,11 +167,46 @@ let msgId = 0;
 const pending = new Map();
 const reqUrls = new Map(); // requestId -> url，供 Network.loadingFailed 还原失败地址
 const netFails = []; // 网络级失败（代理/断网/DNS），与选择器失败分开报
+let currentUiAction = 'initial navigation';
 ws.addEventListener('message', (e) => {
   const m = JSON.parse(e.data);
   if (m.id && pending.has(m.id)) {
-    pending.get(m.id)(m);
+    const request = pending.get(m.id);
     pending.delete(m.id);
+    if (m.error) request.reject(new Error('CDP ' + request.method + ': ' + m.error.message));
+    else request.resolve(m);
+  } else if (m.method === 'Runtime.bindingCalled' && m.params.name === '__wxqRecordResponse') {
+    try {
+      const capture = JSON.parse(m.params.payload);
+      saveResponseEvidence({ ...capture, stage: currentUiAction });
+      if (['network-error', 'body-read-error'].includes(capture.state)) {
+        const error = new Error('页面请求未完整读取：' + (capture.error || capture.state));
+        writeRejectedEvidence([capture], error);
+        console.error(error.message);
+        ws.close();
+        killChrome();
+        process.exit(1);
+      }
+      if (capture.state === 'complete') {
+        console.log('[response]', JSON.stringify({
+          id: capture.id, stage: currentUiAction, status: capture.status,
+          code: capture.json?.code ?? null, success: capture.json?.success ?? null,
+        }));
+        const error = findRejectedCapture([capture]);
+        if (error) {
+          writeRejectedEvidence([capture], error);
+          console.error(error.message);
+          ws.close();
+          killChrome();
+          process.exit(1);
+        }
+      }
+    } catch (error) {
+      console.error('响应取证失败，停止后续操作：' + error.message);
+      ws.close();
+      killChrome();
+      process.exit(1);
+    }
   } else if (m.method === 'Network.requestWillBeSent') {
     reqUrls.set(m.params.requestId, m.params.request?.url || '');
   } else if (m.method === 'Network.loadingFailed') {
@@ -167,13 +214,16 @@ ws.addEventListener('message', (e) => {
   }
 });
 const send = (method, params = {}) =>
-  new Promise((r) => {
+  new Promise((resolve, reject) => {
     const i = ++msgId;
-    pending.set(i, r);
+    pending.set(i, { resolve, reject, method });
     ws.send(JSON.stringify({ id: i, method, params }));
   });
-const ev = async (expr) =>
-  (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value;
+const ev = async (expr) => {
+  const response = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+  if (response.result?.exceptionDetails) throw new Error('页面脚本执行失败：' + response.result.exceptionDetails.text);
+  return response.result?.result?.value;
+};
 const queryOf = (capture) => {
   try { return JSON.parse(capture?.body || ''); } catch { return null; }
 };
@@ -183,10 +233,12 @@ const writeRejectedEvidence = (captures, error) => {
     fs.mkdirSync(path.dirname(debugPath), { recursive: true });
     fs.writeFileSync(debugPath, JSON.stringify({
       at: new Date().toISOString(),
+      evidencePath: path.relative(ROOT, evidencePath),
       errorName: error?.name,
       errorMessage: String(error?.message || ''),
       responses: captures.map((capture) => ({
-        query: queryOf(capture),
+        id: capture.id ?? null,
+        state: capture.state ?? null,
         status: capture.status,
         code: capture.json?.code,
         message: String(capture.json?.message || capture.json?.msg || '').slice(0, 400),
@@ -205,7 +257,7 @@ const checkVisibleRisk = async () => {
   const error = new Error('Access-control text is visible on the page, stopped');
   const start = Math.max(0, riskMatch.index - 60);
   const excerpt = String(pageText).slice(start, riskMatch.index + riskMatch[0].length + 140).replace(/\s+/g, ' ');
-  writeRejectedEvidence([{ body: '', status: 200, json: { message: excerpt } }], error);
+  writeRejectedEvidence([{ state: 'dom-evidence', body: '', status: null, json: { message: excerpt } }], error);
   throw error;
 };
 const waitForEpoch = async (epoch, label) => {
@@ -230,11 +282,13 @@ const waitForEpoch = async (epoch, label) => {
 await send('Page.enable');
 await send('Runtime.enable');
 await send('Network.enable');
+await send('Runtime.addBinding', { name: '__wxqRecordResponse' });
 let previousUiActionAt = Date.now();
 const pacedUiAction = async (label, action) => {
   const remaining = previousUiActionAt + opts.gap - Date.now();
   if (remaining > 0) await sleep(remaining);
   console.log('[UI]', label);
+  currentUiAction = label;
   previousUiActionAt = Date.now();
   await action();
   await sleep(opts.gap);
@@ -254,7 +308,7 @@ const pointFor = async (selector, label) => {
   })()`);
   if (!point?.visible || !point.hitTarget) {
     const error = new Error(`UI element is not clickable: ${label}`);
-    writeRejectedEvidence([{ body: '', status: 200, json: { message: error.message } }], error);
+    writeRejectedEvidence([{ state: 'ui-error', body: '', status: null, json: { message: error.message } }], error);
     throw error;
   }
   return point;
@@ -270,39 +324,14 @@ const pacedClick = async (label, selector) => pacedUiAction(label, async () => {
 });
 
 // 挂钩 fetch：页面自己发请求、自己签名，我们只收响应体。
+const captureSource = `(${installStatsResponseCapture.toString()})();`;
 await send('Page.addScriptToEvaluateOnNewDocument', {
-  source: `
-window.__wxqCap = [];
-window.__wxqPending = [];
-window.__wxqEpoch = 0;
-(() => {
-  const orig = window.fetch;
-  window.fetch = function (input, init) {
-    const url = typeof input === 'string' ? input : (input && input.url);
-    const p = orig.apply(this, arguments);
-    if (url && url.includes('/wzwxq/lineups/search')) {
-      const capture = { state: 'pending', epoch: window.__wxqEpoch, body: String((init && init.body) || '') };
-      window.__wxqPending.push(capture);
-      p.then((res) => res.clone().text().then((text) => {
-        let json = null;
-        try { json = JSON.parse(text); } catch {}
-        Object.assign(capture, {
-          at: new Date().toISOString(),
-          status: res.status,
-          text,
-          json,
-          state: 'complete',
-        });
-        window.__wxqCap.push(capture);
-      })).catch((error) => {
-        Object.assign(capture, { state: 'network-error', error: String(error) });
-      });
-    }
-    return p;
-  };
-})();
-`,
+  source: captureSource,
 });
+await ev(captureSource);
+if (!await ev(`typeof window.__wxqRecordResponse === 'function' && Array.isArray(window.__wxqCap) && Array.isArray(window.__wxqPending)`)) {
+  throw new Error('响应取证钩子未就绪，停止导航');
+}
 
 await send('Page.navigate', { url: 'https://www.datawxq.com/lineups' });
 previousUiActionAt = Date.now();
@@ -360,6 +389,26 @@ if (await ev(`${gameTypeButton}?.getAttribute('aria-pressed')`) !== 'true') {
   killChrome();
   console.error(`没能选择 ${gameTypeName}，拒绝继续抓取`);
   process.exit(1);
+}
+if (opts.diagnose) {
+  const captures = [...initialResponses, ...modeResponses];
+  const capture = captures.reverse().find((item) => String(queryOf(item)?.gameType) === opts.gameType);
+  const query = queryOf(capture);
+  if (!capture || Number(query?.time) !== 7) throw new Error('没有取得所选比赛模式、近 7 天的完整响应');
+  console.log('[diagnose]', JSON.stringify({
+    status: capture.status, code: capture.json?.code ?? null, success: capture.json?.success ?? null,
+    message: capture.json?.message ?? capture.json?.msg ?? null,
+    query: {
+      version: query.version, gameType: query.gameType, time: query.time,
+      groupingMode: query.groupingMode, minimumCount: query.minimumCount, page: query.page,
+    },
+    statisticsScope: capture.json?.data?.statisticsScope ?? null,
+    total: capture.json?.data?.total ?? null, sampleCount: capture.json?.data?.sampleCount ?? null,
+    evidencePath: path.relative(ROOT, evidencePath),
+  }));
+  ws.close();
+  killChrome();
+  process.exit(0);
 }
 
 // 页面把 minimumCount 固定在「最小 50 场」，会漏掉场次少的阵容。
