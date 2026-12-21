@@ -5,7 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { assertCaptureBatchComplete, assertNoAntiBotResponse, findRejectedCapture, isAntiBotMessage } from './lib/antibot.mjs';
 import { captureSequentially, validateLordPage, validateMetaPage } from './lib/meta-capture.mjs';
-import { createResponseEvidenceWriter, installStatsResponseCapture } from './lib/response-evidence.mjs';
+import { createResponseEvidenceWriter, drainPendingResponses, installStatsResponseCapture } from './lib/response-evidence.mjs';
 
 let pass = 0;
 let fail = 0;
@@ -231,9 +231,13 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function capturePage(fetch) {
+function capturePage(fetch, onRecord = () => {}) {
   const records = [];
-  const window = { fetch, __wxqRecordResponse: (payload) => records.push(JSON.parse(payload)) };
+  const window = { fetch, __wxqRecordResponse: (payload) => {
+    const capture = JSON.parse(payload);
+    records.push(capture);
+    onRecord(capture);
+  } };
   vm.runInNewContext('(' + installStatsResponseCapture.toString() + ')()', { window });
   return { window, records };
 }
@@ -344,6 +348,89 @@ await check('浏览器响应钩子仅跟踪统计接口', async () => {
   assert.equal(page.records.length, 0);
   assert.equal(page.window.__wxqPending.length, 0);
 });
+
+await check('响应收尾等待所有 epoch 的 pending 完成', async () => {
+  const requests = [{ epoch: 0, state: 'pending' }, { epoch: 1, state: 'pending' }];
+  let clock = 0;
+  const delays = [];
+  const result = await drainPendingResponses(async () => requests.filter((capture) => capture.state === 'pending').length, {
+    timeoutMs: 1000, intervalMs: 250, now: () => clock,
+    wait: async (ms) => {
+      delays.push(ms);
+      clock += ms;
+      requests[delays.length - 1].state = 'complete';
+    },
+  });
+  assert.deepEqual(result, { state: 'drained', pending: 0, waitedMs: 500 });
+  assert.deepEqual(delays, [250, 250]);
+});
+
+await check('响应收尾无 pending 时立即返回且不等待', async () => {
+  const result = await drainPendingResponses(async () => 0, {
+    now: () => 20,
+    wait: async () => { assert.fail('无需等待'); },
+  });
+  assert.deepEqual(result, { state: 'drained', pending: 0, waitedMs: 0 });
+});
+
+await check('响应收尾超时保留 pending 数量且等待不越过截止时间', async () => {
+  let clock = 0;
+  const delays = [];
+  const result = await drainPendingResponses(async () => 2, {
+    timeoutMs: 600, intervalMs: 250, now: () => clock,
+    wait: async (ms) => { delays.push(ms); clock += ms; },
+  });
+  assert.deepEqual(result, { state: 'timeout', pending: 2, waitedMs: 600 });
+  assert.deepEqual(delays, [250, 250, 100]);
+});
+
+await check('响应收尾读取不到数量时保留 null 并超时', async () => {
+  let clock = 0;
+  const result = await drainPendingResponses(async () => null, {
+    timeoutMs: 250, now: () => clock, wait: async (ms) => { clock += ms; },
+  });
+  assert.deepEqual(result, { state: 'timeout', pending: null, waitedMs: 250 });
+});
+
+await check('响应收尾读取失败直接抛出以停止调用方', async () => {
+  let waits = 0;
+  await assert.rejects(drainPendingResponses(async () => { throw new Error('CDP read failed'); }, {
+    wait: async () => { waits++; },
+  }), /CDP read failed/);
+  assert.equal(waits, 0);
+});
+
+await check('响应收尾读取永不返回仍受截止时间约束', async () => {
+  const result = await drainPendingResponses(() => new Promise(() => {}), { timeoutMs: 10 });
+  assert.equal(result.state, 'timeout');
+  assert.equal(result.pending, null);
+  assert.ok(result.waitedMs >= 0);
+});
+
+await check('响应收尾期间拒绝正文先落盘并保留终止错误', () => withEvidenceFile(async (filePath) => {
+  const writeEvidence = createResponseEvidenceWriter(filePath);
+  const body = deferred();
+  let rejection;
+  const page = capturePage(() => Promise.resolve(responseWithBody(body.promise)), (capture) => {
+    writeEvidence(capture);
+    if (capture.state === 'complete') rejection = findRejectedCapture([capture]);
+  });
+  await page.window.fetch('/wzwxq/lineups/search');
+  const text = '{"success":false,"code":42000,"message":"请求参数异常，完整正文"}';
+  let clock = 0;
+  await assert.rejects(drainPendingResponses(async () => {
+    if (rejection) throw rejection;
+    return page.window.__wxqPending.filter((capture) => capture.state === 'pending').length;
+  }, {
+    timeoutMs: 1000, now: () => clock,
+    wait: async (ms) => { clock += ms; body.resolve(text); await flushPromises(); },
+  }), /风控拒绝/);
+  const complete = evidenceRows(filePath).at(-1);
+  assert.equal(complete.state, 'complete');
+  assert.equal(complete.text, text);
+  assert.equal(complete.status, 200);
+  assert.equal(complete.code, 42000);
+}));
 
 console.log(`RESULT pass=${pass} fail=${fail}`);
 if (fail) process.exitCode = 1;

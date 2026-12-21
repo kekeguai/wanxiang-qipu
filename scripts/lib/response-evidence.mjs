@@ -90,6 +90,46 @@ export function createResponseEvidenceWriter(filePath, metadata = {}) {
   };
 }
 
+export async function drainPendingResponses(readPending, {
+  timeoutMs = 10000, intervalMs = 250, wait, now = Date.now,
+} = {}) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || !Number.isFinite(intervalMs) || intervalMs <= 0) {
+    throw new RangeError('响应收尾等待时间必须有效，轮询间隔必须大于零');
+  }
+  const startedAt = now();
+  const timeout = Symbol('response-drain-timeout');
+  let deadlineTimer;
+  let pollTimer;
+  const deadline = new Promise((resolve) => {
+    deadlineTimer = setTimeout(() => resolve(timeout), timeoutMs);
+  });
+  const pause = wait || ((ms) => new Promise((resolve) => { pollTimer = setTimeout(resolve, ms); }));
+  let state = 'timeout';
+  let pending = null;
+  try {
+    while (now() - startedAt < timeoutMs) {
+      pending = null;
+      const count = await Promise.race([readPending(), deadline]);
+      if (count === timeout) break;
+      if (count !== null && (!Number.isInteger(count) || count < 0)) {
+        throw new Error('无法读取有效的待完成响应数量');
+      }
+      pending = count;
+      if (pending === 0) {
+        state = 'drained';
+        break;
+      }
+      const remaining = timeoutMs - (now() - startedAt);
+      if (remaining <= 0) break;
+      if (await Promise.race([pause(Math.min(intervalMs, remaining)), deadline]) === timeout) break;
+    }
+    return { state, pending, waitedMs: Math.max(0, now() - startedAt) };
+  } finally {
+    clearTimeout(deadlineTimer);
+    clearTimeout(pollTimer);
+  }
+}
+
 // 通过 toString 注入浏览器，函数内部只能引用浏览器全局和局部变量。
 export function installStatsResponseCapture() {
   window.__wxqCap = [];

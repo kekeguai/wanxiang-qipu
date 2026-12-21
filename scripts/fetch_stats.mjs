@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { assertCaptureBatchComplete, findRejectedCapture } from './lib/antibot.mjs';
-import { createResponseEvidenceWriter, installStatsResponseCapture } from './lib/response-evidence.mjs';
+import { createResponseEvidenceWriter, drainPendingResponses, installStatsResponseCapture } from './lib/response-evidence.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CHROME_CANDIDATES = [
@@ -258,6 +258,16 @@ const checkVisibleRisk = async () => {
   const start = Math.max(0, riskMatch.index - 60);
   const excerpt = String(pageText).slice(start, riskMatch.index + riskMatch[0].length + 140).replace(/\s+/g, ' ');
   writeRejectedEvidence([{ state: 'dom-evidence', body: '', status: null, json: { message: excerpt } }], error);
+  // 页面正文可能先于克隆响应读完，退出前只等待已发起请求的取证。
+  const drain = await drainPendingResponses(() => ev(`
+    Array.isArray(window.__wxqPending)
+      ? window.__wxqPending.filter((capture) => capture.state === 'pending').length
+      : null
+  `));
+  saveResponseEvidence({
+    state: 'dom-evidence-drain', stage: currentUiAction, status: null,
+    text: JSON.stringify(drain),
+  });
   throw error;
 };
 const waitForEpoch = async (epoch, label) => {
