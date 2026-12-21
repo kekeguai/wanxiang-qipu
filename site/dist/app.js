@@ -939,9 +939,11 @@ function cpCurrentSeason() {
   const s2 = COMPS.currentSeason;
   if (!s2?.records?.length) return '';
   const m = s2.meta;
+  const discoverySource = m.discoveryScope === 'allPlayers' ? '「全服玩家」来源'
+    : m.discoveryScope === 'topPlayers' ? '「顶尖棋手」来源' : '已核对的候选来源';
   return `<section id="s2-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr"><div><h2 class="d">S2 全服统计</h2><p>万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
-    <div class="cpsum">从「顶尖棋手」来源按最低 ${esc(m.discoveryMinimumCount ?? '—')} 场筛得 ${esc(m.discoveryTotal ?? m.discoveryCount)} 组（${esc(m.discoveryPageCount ?? '—')} 页），统计口径为全服。对照本次抓取的腾讯官网阵容 ${esc(m.officialFeedPages ?? '—')} 页、${esc(m.officialFeedRecords ?? '—')} 套，${esc(m.officialMatchCount)} 组英雄名单完全一致；详情核验后收录 ${esc(m.matchedCount)} 套，其余候选不收录。共 ${esc(m.variantsTotal)} 条变阵。</div>
+    <div class="cpsum">从${esc(discoverySource)}按最低 ${esc(m.discoveryMinimumCount ?? '—')} 场筛得 ${esc(m.discoveryTotal ?? m.discoveryCount)} 组（${esc(m.discoveryPageCount ?? '—')} 页），统计口径为全服。对照本次抓取的腾讯官网阵容 ${esc(m.officialFeedPages ?? '—')} 页、${esc(m.officialFeedRecords ?? '—')} 套，${esc(m.officialMatchCount)} 组英雄名单完全一致；详情核验后收录 ${esc(m.matchedCount)} 套，其余候选不收录。共 ${esc(m.variantsTotal)} 条变阵。</div>
     <div class="cpgrid">${s2.records.map((r) => cpCard(r, { current: true })).join('')}</div>
   </section>`;
 }
