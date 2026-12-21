@@ -105,9 +105,35 @@ const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, he
 await size(390, 844);
 const still = GPU ? '' : '?still';
 // History 路由：p 以 / 开头，?still 并进查询串
-const go = async (p, wait = 1600) => { const u = new URL(p, BASE); if (!GPU) u.searchParams.set('still', ''); await send('Page.navigate', { url: u.href }); await sleep(wait); };
+const pageReady = (pathname) => {
+  if (pathname === '/') return `!!document.querySelector('#ans h2') && document.querySelectorAll('.ban').length === 6`;
+  if (pathname.startsWith('/r/')) return `!!document.querySelector('.rhero h1') && !!document.querySelector('#route-s2-context')`;
+  if (pathname.startsWith('/play/')) return `!!document.querySelector('.pstage h1')`;
+  if (pathname === '/routes') return `!!document.querySelector('.rgrid .rt')`;
+  if (pathname === '/lords') return `!!document.querySelector('.lc')`;
+  if (pathname === '/cards') return `!!document.querySelector('#cgrid .cd')`;
+  if (pathname === '/comps') return `!!document.querySelector('#historical-comps .cp') && !!document.querySelector('#s2-comps .cp')`;
+  if (pathname === '/rules') return `!!document.querySelector('.rule')`;
+  return `document.querySelector('#view')?.textContent.trim() !== '载入中…'`;
+};
+const waitForPage = async (pathname) => {
+  const ready = `location.pathname === ${JSON.stringify(pathname)} && (${pageReady(pathname)})`;
+  for (let attempt = 0; attempt < 150; attempt++) {
+    if (await ev(ready)) return;
+    await sleep(200);
+  }
+  const state = await ev(`JSON.stringify({ href: location.href, pathname: location.pathname, ready: ${ready}, view: document.querySelector('#view')?.textContent.trim().slice(0, 80) })`);
+  throw new Error(`页面 ${pathname} 在 30 秒内没有完成渲染，当前状态 ${state}`);
+};
+const go = async (p, wait = 1600) => { const u = new URL(p, BASE); if (!GPU) u.searchParams.set('still', ''); await send('Page.navigate', { url: u.href }); await sleep(wait); await waitForPage(u.pathname); };
 // 旧哈希链接（#/...）也要能打开
-const goHash = async (h, wait = 1600) => { await send('Page.navigate', { url: BASE + still + '#' + h }); await sleep(wait); };
+const goHash = async (h, wait = 1600) => {
+  const u = new URL(BASE + still + '#' + h);
+  const expectedPath = h.startsWith('/route/') ? `/r/${h.slice('/route/'.length)}` : u.pathname;
+  await send('Page.navigate', { url: u.href });
+  await sleep(wait);
+  await waitForPage(expectedPath);
+};
 const noOverflow = async () => ev(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
 const results = []; const check = (name, ok, detail = '') => results.push([ok ? 'PASS' : 'FAIL', name, detail]);
 const txt = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.textContent.trim()`);
