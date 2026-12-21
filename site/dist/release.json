@@ -1,5 +1,5 @@
 {
- "release": "20261221-191840",
+ "release": "20261222-004041",
  "files": {
   "404.html": "8fbaa2742e84cff1a3796e664e7ad6f9469f7388ae1e3ed56af801a98257eb2f",
   "app.css": "96b245c3dd82ab011f8d95ba8bf0f17907ebf250bfd53c53fe49dcac4182f4bd",
@@ -1028,13 +1028,13 @@
   "comps/index.html": "12ff236e8e03e336e79f190b787f90a54733d0d36cc8e46c80d8572fecabe7f6",
   "data/art.json": "536da7c60a451673921800a390f264e6a7e5b10a61d3c65f8b4f2adeb9c5a393",
   "data/cards.json": "9dd263289f6e2cd335fe2ab2ed35a267c00fac4e4648ad2b4ae815edf9e676ab",
-  "data/comps.json": "1ce37dd136ad08833ca5242c4b145fb9f0a4d2d6c6a33c0c28c13c232ebf781a",
+  "data/comps.json": "c950cf4f5e73ee9ab047aa0d4ec5906457d4a467bde0fb7a3d0a5c1e81edd152",
   "data/evidence.js": "d5d3f2180e5a938e372cb5b34c7611eca55de56aa4e1e179fddc10d2f6cafa00",
   "data/facts.js": "d91c6ccbe84eb803c85c74b2757bfd908ddb9cb4900163edd82bac524b3af6be",
   "data/icons.js": "e2ae95b5f162b6c2152a9635f0d8df8d361b7c69bb6df24d0a8886ab38339077",
   "data/lords.json": "2b87fa3ee206e4f7739c175e3388cabfe467854194d35e4c8610cf8c79587571",
   "data/meta.js": "efe83d1f129363255341097da560d5e17ba40b7a727ef9c5aa5cc960c91d44e2",
-  "data/plan.js": "119b6dbba2899ba6e80f5bcc2f86ad364173890b00c199395980c12fa239eaa5",
+  "data/plan.js": "c2fb80ca979f7c0da193202aa746d1a582534a96d69a0d37a53862779cf909a8",
   "data/posters.json": "25623a0dfde07407dbc0487a3b4c2610fe769d0b8e6250f13e7618caaf883766",
   "data/s2-popular.js": "511705b5731146a5ab62bbd9b01406fafd76bce5002bd517c2e008b50f2bff96",
   "data/seo.js": "1e2eb586801300eea16098888154317797af9d6405dfc52eb4efe675f82b1de8",
