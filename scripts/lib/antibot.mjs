@@ -38,6 +38,8 @@ export function assertCaptureBatchComplete({ caps = [], pending = [] } = {}) {
   if (!Array.isArray(caps) || !Array.isArray(pending)) throw new Error('统计接口 capture 结构无效');
   const networkError = pending.find((request) => request.state === 'network-error');
   if (networkError) throw new Error(`datawxq 请求网络失败，停止抓取，不写快照：${networkError.error || ''}`);
+  const bodyError = pending.find((request) => request.state === 'body-read-error');
+  if (bodyError) throw new Error(`datawxq 响应正文读取失败，停止抓取，不写快照：${bodyError.error || ''}`);
   if (pending.some((request) => request.state === 'pending')) {
     throw new Error('datawxq 请求尚未完成，停止抓取，不写快照');
   }
