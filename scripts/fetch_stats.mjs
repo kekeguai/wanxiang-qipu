@@ -21,14 +21,15 @@ const CHROME_CANDIDATES = [
   '/usr/bin/chromium',
 ].filter(Boolean);
 
-const USAGE = 'usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 500] [--gap 2500] [--settle 1000] [--first-wait 15000]';
+const USAGE = 'usage: node scripts/fetch_stats.mjs [--out <json>] [--max-pages 500] [--game-type 2] [--gap 30000] [--settle 1000] [--first-wait 15000]';
 const opts = {
   out: (() => {
     const ts = new Date().toISOString().replace(/[:.]/g, '').slice(0, 15);
     return path.join(ROOT, 'snapshots', 'probe-stats', `stats-${ts}.json`);
   })(),
   maxPages: 500,
-  gap: 2500,        // 每轮滚动/点击后的等待（ms），拉大以降低风控命中
+  gameType: '2',
+  gap: 30000,       // 每次页面操作之间的等待（ms）
   settle: 1000,     // 等待请求落定的轮询间隔（ms）
   firstWait: 15000  // 页面首屏加载等待（ms）
 };
@@ -50,6 +51,13 @@ const opts = {
         process.exit(2);
       }
       opts.maxPages = v;
+    } else if (a === '--game-type') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--') || !/^\d+$/.test(v)) {
+        console.error(USAGE);
+        process.exit(2);
+      }
+      opts.gameType = v;
     } else if (a === '--gap' || a === '--settle' || a === '--first-wait') {
       const v = argv[++i];
       const n = Number(v);
@@ -72,6 +80,10 @@ const opts = {
 const MAX_PAGES = Number(opts.maxPages);
 if (!Number.isInteger(MAX_PAGES) || MAX_PAGES < 1) {
   console.error('--max-pages 必须是正整数');
+  process.exit(2);
+}
+if (!['2', '170'].includes(opts.gameType)) {
+  console.error('--game-type 只接受 2（万象大赛）或 170（巅峰赛）');
   process.exit(2);
 }
 
@@ -162,10 +174,100 @@ const send = (method, params = {}) =>
   });
 const ev = async (expr) =>
   (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value;
+const queryOf = (capture) => {
+  try { return JSON.parse(capture?.body || ''); } catch { return null; }
+};
+const writeRejectedEvidence = (captures, error) => {
+  try {
+    const debugPath = path.join(ROOT, 'snapshots', 'probe-stats', 'rejected-' + new Date().toISOString().replace(/[:.]/g, '') + '.json');
+    fs.mkdirSync(path.dirname(debugPath), { recursive: true });
+    fs.writeFileSync(debugPath, JSON.stringify({
+      at: new Date().toISOString(),
+      errorName: error?.name,
+      errorMessage: String(error?.message || ''),
+      responses: captures.map((capture) => ({
+        query: queryOf(capture),
+        status: capture.status,
+        code: capture.json?.code,
+        message: String(capture.json?.message || capture.json?.msg || '').slice(0, 400),
+      })),
+    }, null, 2) + '\n');
+    console.error('已把拒绝响应元数据写入 ' + path.relative(ROOT, debugPath));
+  } catch (writeError) {
+    console.error('写拒绝响应诊断失败：' + writeError.message);
+  }
+};
+const checkVisibleRisk = async () => {
+  const pageText = await ev('document.body?.innerText || \"\"');
+  const riskPattern = /请求参数异常|系统异常|请联系站长|风控|访问过于频繁|访问被拒绝|人机验证|验证码|captcha|rate.?limit|too many requests/i;
+  const riskMatch = String(pageText || '').match(riskPattern);
+  if (!riskMatch) return;
+  const error = new Error('Access-control text is visible on the page, stopped');
+  const start = Math.max(0, riskMatch.index - 60);
+  const excerpt = String(pageText).slice(start, riskMatch.index + riskMatch[0].length + 140).replace(/\s+/g, ' ');
+  writeRejectedEvidence([{ body: '', status: 200, json: { message: excerpt } }], error);
+  throw error;
+};
+const waitForEpoch = async (epoch, label) => {
+  let state;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    state = JSON.parse(await ev('JSON.stringify({ caps: window.__wxqCap || [], pending: window.__wxqPending || [] })') || '{\"caps\":[],\"pending\":[]}');
+    const captures = (state.caps || []).filter((capture) => capture.epoch === epoch);
+    const pending = (state.pending || []).filter((capture) => capture.epoch === epoch);
+    if (!pending.some((capture) => capture.state === 'pending')) {
+      assertCaptureBatchComplete({ caps: captures, pending });
+      return captures;
+    }
+    if (attempt === 0 || attempt % 5 === 0) console.log(`[${label}] waiting for ${pending.filter((capture) => capture.state === 'pending').length} request(s)`);
+    await sleep(opts.settle);
+  }
+  const captures = (state?.caps || []).filter((capture) => capture.epoch === epoch);
+  const pending = (state?.pending || []).filter((capture) => capture.epoch === epoch);
+  assertCaptureBatchComplete({ caps: captures, pending });
+  return captures;
+};
 
 await send('Page.enable');
 await send('Runtime.enable');
 await send('Network.enable');
+let previousUiActionAt = Date.now();
+const pacedUiAction = async (label, action) => {
+  const remaining = previousUiActionAt + opts.gap - Date.now();
+  if (remaining > 0) await sleep(remaining);
+  console.log('[UI]', label);
+  previousUiActionAt = Date.now();
+  await action();
+  await sleep(opts.gap);
+  await checkVisibleRisk();
+};
+const pointFor = async (selector, label) => {
+  const point = await ev(`(() => {
+    const element = (${selector});
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const hit = document.elementFromPoint(x, y);
+    const visible = rect.width > 0 && rect.height > 0 && x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight;
+    const hitTarget = !!hit && (hit === element || element.contains(hit));
+    return { x, y, visible, hitTarget };
+  })()`);
+  if (!point?.visible || !point.hitTarget) {
+    const error = new Error(`UI element is not clickable: ${label}`);
+    writeRejectedEvidence([{ body: '', status: 200, json: { message: error.message } }], error);
+    throw error;
+  }
+  return point;
+};
+const clickPoint = async (point) => {
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', clickCount: 1 });
+};
+const pacedClick = async (label, selector) => pacedUiAction(label, async () => {
+  const point = await pointFor(selector, label);
+  await clickPoint(point);
+});
 
 // 挂钩 fetch：页面自己发请求、自己签名，我们只收响应体。
 await send('Page.addScriptToEvaluateOnNewDocument', {
@@ -203,6 +305,7 @@ window.__wxqEpoch = 0;
 });
 
 await send('Page.navigate', { url: 'https://www.datawxq.com/lineups' });
+previousUiActionAt = Date.now();
 await sleep(opts.firstWait);
 
 // 先判断网络可达性：代理/断网/DNS 失败时页面里也不会有 .el-select，
@@ -220,6 +323,15 @@ if (netFail) {
   console.error(`网络不可达，检查代理/CHROME_PATH 包装器（${netFail.errorText}${netFail.url ? ` ${netFail.url}` : ''}）`);
   process.exit(1);
 }
+await checkVisibleRisk();
+const initialResponses = await waitForEpoch(0, 'initial page');
+const initialRejection = findRejectedCapture(initialResponses);
+if (initialRejection) {
+  writeRejectedEvidence(initialResponses, initialRejection);
+  ws.close();
+  killChrome();
+  throw initialRejection;
+}
 
 // 隔离导航首屏请求：只采纳在此 epoch 发起、并由请求体证实 minimumCount=10 的请求。
 // Promise 回调可能晚于筛选切换才完成，因此每条 capture 都携带发起时 epoch。
@@ -230,28 +342,39 @@ const captureEpoch = await ev(`(() => {
   return window.__wxqEpoch;
 })()`);
 
+const gameTypeName = opts.gameType === '2' ? '万象大赛' : '巅峰赛';
+const gameTypeButton = `[...document.querySelectorAll('button')].find((button) => button.innerText.trim() === ${JSON.stringify(gameTypeName)})`;
+if (await ev(`${gameTypeButton}?.getAttribute('aria-pressed')`) !== 'true') {
+  await pacedClick(`select ${gameTypeName}`, gameTypeButton);
+}
+const modeResponses = await waitForEpoch(captureEpoch, 'mode selection');
+const modeRejection = findRejectedCapture(modeResponses);
+if (modeRejection) {
+  writeRejectedEvidence(modeResponses, modeRejection);
+  ws.close();
+  killChrome();
+  throw modeRejection;
+}
+if (await ev(`${gameTypeButton}?.getAttribute('aria-pressed')`) !== 'true') {
+  ws.close();
+  killChrome();
+  console.error(`没能选择 ${gameTypeName}，拒绝继续抓取`);
+  process.exit(1);
+}
+
 // 页面把 minimumCount 固定在「最小 50 场」，会漏掉场次少的阵容。
-// 通过 UI 选「最小 10 场」——签名由页面自己算，我们只点选。
-const picked = await ev(`(() => {
-  const sel = [...document.querySelectorAll('.el-select')].find((x) => /最小/.test(x.innerText));
-  if (!sel) return 'no-select';
-  sel.click();
-  return 'opened';
-})()`);
-await sleep(1500);
-const opt = await ev(`(() => {
-  const o = [...document.querySelectorAll('.el-select-dropdown__item')].find((x) => /最小\\s*10\\s*场/.test(x.innerText));
-  if (!o) return 'no-option';
-  o.click();
-  return 'clicked';
-})()`);
+// 通过真实鼠标事件点选「最小 10 场」，签名由页面自己生成。
+const minSelect = `[...document.querySelectorAll('.el-select')].find((element) => /最小/.test(element.innerText))`;
+await pacedClick('open minimum count filter', minSelect);
+const minOption = `[...document.querySelectorAll('.el-select-dropdown__item')].find((element) => /最小\\s*10\\s*场/.test(element.innerText))`;
+await pacedClick('choose minimum 10 games', minOption);
 await sleep(opts.settle);
 const selectedLabel = await ev(`(() => {
   const sel = [...document.querySelectorAll('.el-select')].find((x) => /最小/.test(x.innerText));
   return sel?.innerText || '';
 })()`);
-console.log('minimumCount filter:', picked, opt, 'selected:', selectedLabel);
-if (opt !== 'clicked' || !/最小\s*10\s*场/.test(String(selectedLabel))) {
+console.log('game type:', gameTypeName, 'minimumCount filter: selected:', selectedLabel);
+if (!/最小\s*10\s*场/.test(String(selectedLabel))) {
   ws.close();
   killChrome();
   console.error('没能把最小场次降到 10，页面结构可能变了');
@@ -260,10 +383,11 @@ if (opt !== 'clicked' || !/最小\s*10\s*场/.test(String(selectedLabel))) {
 
 const collect = async () =>
   JSON.parse(await ev('JSON.stringify({ caps: window.__wxqCap || [], pending: window.__wxqPending || [] })') || '{"caps":[],"pending":[]}');
-const queryOf = (capture) => {
-  try { return JSON.parse(capture.body || ''); } catch { return null; }
+const isSelectedCapture = (capture) => {
+  const query = queryOf(capture);
+  return capture?.epoch === captureEpoch && String(query?.gameType) === opts.gameType &&
+    Number(query?.time) === 7 && Number(query?.minimumCount) === 10;
 };
-const isSelectedCapture = (capture) => capture?.epoch === captureEpoch && Number(queryOf(capture)?.minimumCount) === 10;
 const capsFrom = (collected) => {
   const caps = (collected.caps || []).filter(isSelectedCapture);
   const pending = (collected.pending || []).filter((capture) => capture?.epoch === captureEpoch);
@@ -303,21 +427,8 @@ if (!caps.length) {
 const reject = (captures) => {
   const error = findRejectedCapture(captures);
   if (!error) return;
-  // 诊断：把被拒响应的原文落盘，便于区分「真风控」与「正则误报」。
-  // 只写快照目录下的 debug 文件，不写 data/，不改任何数据。
-  try {
-    const debugPath = path.join(ROOT, 'snapshots', 'probe-stats', 'rejected-' + new Date().toISOString().replace(/[:.]/g, '') + '.json');
-    fs.writeFileSync(debugPath, JSON.stringify({
-      at: new Date().toISOString(),
-      errorName: error?.name,
-      errorMessage: String(error?.message || ''),
-      matchedQuery: captures.map((c) => queryOf(c)),
-      responses: captures.map((c) => ({ status: c.status, text: String(c.text || '').slice(0, 4000) })),
-    }, null, 2));
-    console.error('已把被拒响应写入 ' + path.relative(ROOT, debugPath));
-  } catch (dumpError) {
-    console.error('写诊断文件失败：' + dumpError.message);
-  }
+  // 仅写忽略目录中的状态、查询和错误消息元数据，不复制阵容响应正文。
+  writeRejectedEvidence(captures, error);
   ws.close();
   killChrome();
   throw error;
@@ -327,21 +438,24 @@ reject(caps);
 
 // 记下页面实际使用的查询参数（minimumCount 等），写进输出便于复核
 const actualQuery = queryOf(caps[0]);
-if (!actualQuery || Number(actualQuery.minimumCount) !== 10 || Number(actualQuery.page) !== 1) {
+if (!actualQuery || String(actualQuery.gameType) !== opts.gameType || Number(actualQuery.time) !== 7 || Number(actualQuery.minimumCount) !== 10 || Number(actualQuery.page) !== 1) {
   ws.close();
   killChrome();
-  console.error('筛选后的首个请求 body 必须明确是 minimumCount=10、page=1；拒绝使用默认参数');
+  console.error(`筛选后的首个请求 body 必须明确是 gameType=${opts.gameType}、time=7、minimumCount=10、page=1；拒绝使用默认参数`);
   process.exit(1);
 }
 const querySignature = (query) => JSON.stringify(Object.fromEntries(Object.entries(query || {}).filter(([k]) => k !== 'page')));
 const expectedQuerySignature = querySignature(actualQuery);
+const expectedData = caps[0].json?.data;
 const validateCaptures = (captures) => {
   for (const capture of captures) {
     const q = queryOf(capture);
     const d = capture.json?.data;
+    const scopeChanged = d?.statisticsScope !== 'allPlayers' || d?.groupingMode !== 'rosterSimilarity' ||
+      Number(d?.sampleCount) !== Number(expectedData?.sampleCount);
     if (!isSelectedCapture(capture) || !q || querySignature(q) !== expectedQuerySignature || !d ||
         Number(d.page) !== Number(q.page) || !Array.isArray(d.lineups) ||
-        !Number.isInteger(Number(d.total)) || Number(d.total) < 0) {
+        !Number.isInteger(Number(d.total)) || Number(d.total) < 0 || scopeChanged) {
       throw new Error('筛选分页查询不一致或响应结构无效：' + JSON.stringify({ body: capture.body, page: d?.page, total: d?.total }));
     }
   }
@@ -368,6 +482,12 @@ const mergeCaptures = (captures) => {
   }
 };
 mergeCaptures(caps);
+if (meta.statisticsScope !== 'allPlayers' || meta.groupingMode !== 'rosterSimilarity') {
+  ws.close();
+  killChrome();
+  console.error('统计响应必须明确是 allPlayers / rosterSimilarity；拒绝混入其他统计口径');
+  process.exit(1);
+}
 const pageSize = Number(actualQuery.pageSize);
 if (!Number.isInteger(pageSize) || pageSize < 1) throw new Error('页面请求缺少有效 pageSize');
 const expectedPages = () => Math.ceil(Number(meta.total || 0) / pageSize);
@@ -375,13 +495,16 @@ const missingPages = () => Array.from({ length: expectedPages() }, (_, i) => i +
 let stableRounds = 0;
 let complete = !missingPages().length && merged.size === meta.total;
 for (let i = 1; i < MAX_PAGES && !complete; i++) {
-  await ev(`(() => {
-    const btn = [...document.querySelectorAll('button')].find((b) => /加载更多|继续下滑/.test(b.innerText));
-    if (btn) { btn.scrollIntoView({ block: 'center' }); btn.click(); return 'btn'; }
-    window.scrollTo(0, document.body.scrollHeight);
-    return 'scroll';
-  })()`);
-  await sleep(opts.gap);
+  const loadMore = `[...document.querySelectorAll('button')].find((button) => /加载更多|继续下滑/.test(button.innerText) && !button.disabled)`;
+  const hasLoadMore = await ev(`(() => { const button = (${loadMore}); if (!button) return false; button.scrollIntoView({ block: 'center' }); return true; })()`);
+  if (hasLoadMore) {
+    await pacedClick(`click load more ${i + 1}`, loadMore);
+  } else {
+    await pacedUiAction(`scroll lineups ${i + 1}`, async () => {
+      const wheelPoint = await ev('({ x: innerWidth / 2, y: innerHeight * 0.75 })');
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: wheelPoint.x, y: wheelPoint.y, deltaX: 0, deltaY: 2200 });
+    });
+  }
   const before = pageCaptures.size;
   caps = capsFrom(await collectSettled('page ' + (i + 1)));
   reject(caps);
@@ -401,7 +524,7 @@ const payload = {
   endpoint: 'https://api.datatft.com/wzwxq/lineups/search',
   fetchedAt: new Date().toISOString(),
   query: actualQuery,
-  queryNote: '页面发出的请求体已验证 minimumCount=10；响应只合并该筛选批次。',
+  queryNote: `页面由真实鼠标事件选择${gameTypeName}和最小10场；只合并 gameType=${opts.gameType}、近7天、allPlayers 的筛选批次。`,
   ...meta,
   coverage: {
     compsRecords: comps.records.length,
