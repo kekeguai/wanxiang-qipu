@@ -419,7 +419,10 @@ if (s2) {
   check('S2：版本、近 7 天和更新日期独立显示', (await txt('#s2-comps h2')) === 'S2 全服统计' && (await txt('#s2-comps .hdr p')).includes(s2.meta.version) && (await txt('#s2-comps .hdr p')).includes(`近 ${s2.meta.windowDays} 天`) && (await txt('#s2-comps .hdr p')).includes(s2.meta.statsFetchedAt.slice(0, 10)));
   check('S2：当前数据只列完整核对过的阵容', await ev(`document.querySelectorAll('#s2-comps .cp').length`) === s2.records.length);
   const s2Coverage = await txt('#s2-comps .cpsum');
-  check('S2：区分候选来源与全服统计，并显示官方核对范围', s2.meta.discoveryScope === 'topPlayers' && s2.meta.statsScope === 'allPlayers' && s2Coverage.includes(`从「顶尖棋手」来源按最低 ${s2.meta.discoveryMinimumCount} 场筛得 ${s2.meta.discoveryTotal} 组（${s2.meta.discoveryPageCount} 页），统计口径为全服`) && s2Coverage.includes(`本次抓取的腾讯官网阵容 ${s2.meta.officialFeedPages} 页、${s2.meta.officialFeedRecords} 套`) && s2Coverage.includes(`${s2.meta.officialMatchCount} 组英雄名单完全一致`) && s2Coverage.includes(`详情核验后收录 ${s2.meta.matchedCount} 套`) && s2Coverage.includes(`共 ${s2.meta.variantsTotal} 条变阵`));
+  const s2DiscoverySource = s2.meta.discoveryScope === 'allPlayers' ? '「全服玩家」来源'
+    : s2.meta.discoveryScope === 'topPlayers' ? '「顶尖棋手」来源' : '已核对的候选来源';
+  const s2ExcludedSummary = s2.meta.excludedCount > 0 ? `另有 ${s2.meta.excludedCount} 组详情核验未通过，已排除。` : '';
+  check('S2：区分候选来源与全服统计，并显示官方核对范围', s2.meta.statsScope === 'allPlayers' && s2Coverage.includes(`从${s2DiscoverySource}按最低 ${s2.meta.discoveryMinimumCount} 场筛得 ${s2.meta.discoveryTotal} 组（${s2.meta.discoveryPageCount} 页），统计口径为全服`) && s2Coverage.includes(`本次抓取的腾讯官网阵容 ${s2.meta.officialFeedPages} 页、${s2.meta.officialFeedRecords} 套`) && s2Coverage.includes(`${s2.meta.officialMatchCount} 组英雄名单完全一致`) && s2Coverage.includes(`详情核验后收录 ${s2.meta.matchedCount} 套，其余候选不收录。${s2ExcludedSummary}共 ${s2.meta.variantsTotal} 条变阵`));
   check('S2：变阵折叠时只显示组内条数，不生成明细 DOM', await ev(`(() => {
     const overview = [...document.querySelectorAll('#s2-comps .cp > .stats')];
     const details = [...document.querySelectorAll('#s2-comps .cpv')];

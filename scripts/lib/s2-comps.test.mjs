@@ -36,6 +36,16 @@ test('preserves scores, the short official code, and verified talent-only change
   assert.deepEqual(input, before);
 });
 
+test('accepts a detail batch from the verified v261217 S2 version', () => {
+  const data = fixture();
+  data.meta.version = 'v261217';
+  data.rows[0].query.version = 'v261217';
+  const site = buildS2Comps(data, cards);
+  assert.equal(site.meta.version, 'v261217');
+  assert.equal(site.meta.matchedCount, 1);
+  assert.equal(site.meta.variantsTotal, 1);
+});
+
 test('rejects a detail response whose representative differs from the requested roster', () => {
   for (const field of ['rosterKey', 'lineupKey']) {
     const data = fixture();
@@ -107,6 +117,64 @@ test('excludes a documented roster mismatch, but not an unverified missing sampl
   assert.equal(current.meta.matchedCount, 1);
   d.meta.excluded[0].returnedKey = '2|10|30';
   assert.throws(() => buildS2Comps(d, cards), /没有可靠的详情阵容排除证据/);
+});
+
+test('excludes a matched roster only for the exact insufficient-sample detail response', () => {
+  const d = fixture();
+  const excludedKey = '2|10|30';
+  Object.assign(d.meta, {
+    discoveryMinimumCount: 10, discoveryPageCount: 1, discoveryPageSize: 12, discoveryTotal: 2,
+    discoveryPages: [{ page: 1, observedAt: '2026-12-10T07:30:00.000Z', returnedTotal: 2, returnedCount: 2 }],
+  });
+  d.meta.matchedKeys.push(excludedKey);
+  d.meta.excluded = [{
+    rosterKey: excludedKey, reason: 'insufficient-sample', status: 200, code: 42000,
+    message: '该阵容的数据样本过少，请调整时间或最小场次',
+    query: { version: d.meta.version, gameType: d.meta.gameType, time: d.meta.windowDays, groupingMode: d.meta.groupingMode, minimumCount: 10, lineupKey: excludedKey },
+    observedAt: '2026-12-10T07:35:00.000Z',
+  }];
+  const current = buildS2Comps(d, cards);
+  assert.equal(current.meta.officialMatchCount, 2);
+  assert.equal(current.meta.excludedCount, 1);
+  assert.equal(current.meta.matchedCount, 1);
+});
+
+test('rejects insufficient-sample exclusions with invalid response evidence, query, or roster coverage', () => {
+  const valid = () => {
+    const d = fixture();
+    const excludedKey = '2|10|30';
+    Object.assign(d.meta, {
+      discoveryMinimumCount: 10, discoveryPageCount: 1, discoveryPageSize: 12, discoveryTotal: 2,
+      discoveryPages: [{ page: 1, observedAt: '2026-12-10T07:30:00.000Z', returnedTotal: 2, returnedCount: 2 }],
+    });
+    d.meta.matchedKeys.push(excludedKey);
+    d.meta.excluded = [{
+      rosterKey: excludedKey, reason: 'insufficient-sample', status: 200, code: 42000,
+      message: '该阵容的数据样本过少，请调整时间或最小场次',
+      query: { version: d.meta.version, gameType: d.meta.gameType, time: d.meta.windowDays, groupingMode: d.meta.groupingMode, minimumCount: 10, lineupKey: excludedKey },
+      observedAt: '2026-12-10T07:35:00.000Z',
+    }];
+    return d;
+  };
+  for (const [field, value] of [['status', 201], ['code', 42001], ['message', '其他错误'], ['observedAt', '2026-12-10']]) {
+    const d = valid();
+    d.meta.excluded[0][field] = value;
+    assert.throws(() => buildS2Comps(d, cards), /没有可靠的详情阵容排除证据/);
+  }
+  for (const [field, value] of [['version', 'v261217'], ['gameType', '3'], ['time', 14], ['groupingMode', 'other'], ['minimumCount', 11], ['lineupKey', key]]) {
+    const d = valid();
+    d.meta.excluded[0].query[field] = value;
+    assert.throws(() => buildS2Comps(d, cards), /没有可靠的详情阵容排除证据/);
+  }
+  const unmatched = valid();
+  unmatched.meta.matchedKeys.pop();
+  assert.throws(() => buildS2Comps(unmatched, cards), /没有可靠的详情阵容排除证据/);
+  const duplicate = valid();
+  duplicate.meta.excluded.push({ ...duplicate.meta.excluded[0] });
+  assert.throws(() => buildS2Comps(duplicate, cards), /没有可靠的详情阵容排除证据/);
+  const unknownReason = valid();
+  unknownReason.meta.excluded[0].reason = 'other';
+  assert.throws(() => buildS2Comps(unknownReason, cards), /没有可靠的详情阵容排除证据/);
 });
 
 test('preserves and validates multi-page discovery and official-feed scope', () => {
