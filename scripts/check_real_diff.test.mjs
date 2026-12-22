@@ -26,7 +26,7 @@ function digest(contents) {
 }
 
 function writeRelease(root, release) {
-  const names = ['index.html', 'r/fixture/index.html', 'app.js', 'data/cards.json'];
+  const names = ['index.html', 'r/fixture/index.html', 'app.js', 'data/cards.json', 'data/facts.js'];
   const files = Object.fromEntries(names.map((name) => [name, digest(fs.readFileSync(path.join(root, 'site/dist', name)))]));
   write(root, 'site/dist/release.json', JSON.stringify({ release, files }, null, 1));
 }
@@ -42,8 +42,11 @@ test('check_real_diff ignores only daily card dates while preserving real card a
   fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'check_real_diff.mjs'));
 
   const cards = { meta: { snapshot: '20261221', patch: '12/21' }, heroes: [{ name: '测试英雄', text: '基准文本' }] };
+  const facts = { built: '2026-12-21', routes: { opening: { avg: 3.4 } } };
   const oldFooter = '<p>更新于 公开数据 2026-12-20 · 卡池 2026-12-21</p>';
   write(root, 'site/dist/data/cards.json', JSON.stringify(cards));
+  const writeFacts = () => write(root, 'site/dist/data/facts.js', `// 生成：scripts/build_facts.mjs（勿手改）\nexport const FACTS = ${JSON.stringify(facts)};\n`);
+  writeFacts();
   write(root, 'site/dist/index.html', `<main>首页</main>${oldFooter}`);
   write(root, 'site/dist/r/fixture/index.html', `<title>路线</title>${oldFooter}`);
   write(root, 'site/dist/app.js', 'export const unchanged = true;');
@@ -56,7 +59,9 @@ test('check_real_diff ignores only daily card dates while preserving real card a
 
   cards.meta.snapshot = '20261222';
   cards.meta.patch = '12/22';
+  facts.built = '2026-12-22';
   write(root, 'site/dist/data/cards.json', JSON.stringify(cards));
+  writeFacts();
   const newFooter = '<p>更新于 公开数据 2026-12-20 · 卡池 2026-12-22</p>';
   write(root, 'site/dist/index.html', `<main>首页</main>${newFooter}`);
   write(root, 'site/dist/r/fixture/index.html', `<title>路线</title>${newFooter}`);
@@ -79,6 +84,34 @@ test('check_real_diff ignores only daily card dates while preserving real card a
   const htmlChange = check(root);
   assert.equal(htmlChange.status, 2, htmlChange.stderr || htmlChange.stdout);
   assert.match(htmlChange.stdout, /site\/dist\/r\/fixture\/index\.html/);
+
+  write(root, 'site/dist/r/fixture/index.html', `<title>路线</title>${newFooter}`);
+  facts.routes.opening.avg = 3.2;
+  writeFacts();
+  writeRelease(root, '20261222-100003');
+  const factsChange = check(root);
+  assert.equal(factsChange.status, 2, factsChange.stderr || factsChange.stdout);
+  assert.match(factsChange.stdout, /site\/dist\/data\/facts\.js/);
+
+  const currentBuilt = facts.built;
+  delete facts.built;
+  writeFacts();
+  const missingFactsDate = check(root);
+  assert.equal(missingFactsDate.status, 1, missingFactsDate.stderr || missingFactsDate.stdout);
+  assert.match(missingFactsDate.stderr, /缺少有效 built 日期/);
+
+  facts.built = '2026-02-31';
+  writeFacts();
+  const invalidFactsDate = check(root);
+  assert.equal(invalidFactsDate.status, 1, invalidFactsDate.stderr || invalidFactsDate.stdout);
+  assert.match(invalidFactsDate.stderr, /缺少有效 built 日期/);
+  facts.built = currentBuilt;
+  writeFacts();
+
+  fs.appendFileSync(path.join(root, 'site/dist/data/facts.js'), 'export const ignoredByOldPattern = true;\n');
+  const malformedFacts = check(root);
+  assert.equal(malformedFacts.status, 1, malformedFacts.stderr || malformedFacts.stdout);
+  assert.match(malformedFacts.stderr, /不是可识别的生成文件/);
 
   t.after(() => fs.rmSync(TEMP, { recursive: true, force: true }));
 });
