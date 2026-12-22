@@ -6,7 +6,7 @@ import { ICONS } from './data/icons.js';
 import { Glass, composeAnswer, composeParade } from './glass.js';
 import { SITE, SEO, routeSeo, playSeo } from './data/seo.js';
 import { PUBLIC_SOURCES } from './data/public-sources.js';
-import { routeCombinations, routeWikiLineups, bestRouteCombination } from './data/public-matches.js';
+import { routeCombinations, routeWikiLineups, bestRouteCombination, publicLineupActions } from './data/public-matches.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -109,7 +109,7 @@ function combinationStats(row) {
   if (!row) return '<p class="small public-missing">当前公开榜单暂无匹配到该棋手与路线的组合。</p>';
   return `${ruler(row.avg, { dp: 2, label: `${esc(row.lord)} × ${esc(row.lineup)} · 组合平均名次` })}
     <div class="stats"><span>份额<b>${publicPct(row.sharePct)}</b></span><span>登顶<b>${publicPct(row.firstPct)}</b></span><span>前三<b>${publicPct(row.top3Pct)}</b></span></div>
-    <div class="src"><a href="${esc(publicMeta.sourceUrl)}" target="_blank" rel="noreferrer">whatsYour.fun 组合榜</a> · ${esc(publicMeta.snapshotDate)} 快照 · <button data-note>数据说明</button></div>`;
+    <div class="src">${esc(publicMeta.snapshotDate)} 快照 · <button data-note>数据说明</button></div>`;
 }
 
 function toast(msg) {
@@ -174,7 +174,7 @@ function homePage(q) {
   </section>
 
   <section class="wrap sec rv">
-    <div class="hdr"><div><h2 class="d">十套路线</h2><p>打法按官方卡面编写，匹配的同体系组合表现来自 whatsYour.fun。${publicScope()}。</p></div><a class="btn sm" href="/routes">全部路线</a></div>
+    <div class="hdr"><div><h2 class="d">十套路线</h2><p>打法按官方卡面编写，匹配的同体系组合表现按 ${publicScope()} 展示。</p></div><a class="btn sm" href="/routes">全部路线</a></div>
     ${routeGroups()}
   </section>
 
@@ -208,6 +208,21 @@ function jac(a, b) {
   return { hit, j: hit / (A.size + B.size - hit) };
 }
 
+function publicLineupActionsHTML(row) {
+  const actions = publicLineupActions(row, {
+    records: [...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])],
+    routes: ROUTES,
+    retiredHeroes: Object.keys(COMPS.meta?.retiredHeroes || {}),
+  });
+  const copyButton = actions.code
+    ? `<button class="btn sm" type="button" data-copy="${esc(actions.code)}"${actions.retired ? ' data-retired title="含已下架牌，可能无法导入"' : ''}>${actions.retired ? '复制旧阵容码' : '复制阵容码'}</button>`
+    : '<button class="btn sm" type="button" disabled>暂无阵容码</button>';
+  const guideButton = actions.guideUrl
+    ? `<a class="btn sm" href="${esc(actions.guideUrl)}"${actions.route ? ` data-r="${esc(actions.route.id)}"` : ' target="_blank" rel="noreferrer"'}>怎么打</a>`
+    : '<button class="btn sm" type="button" disabled>暂无打法</button>';
+  return `<div class="lineup-actions">${copyButton}${guideButton}</div>`;
+}
+
 function publicLineupsSection(revealOnScroll = false, limit = 10) {
   const rows = PUBLIC_SOURCES.whatsYour.lineups.slice(0, limit).map((row) => ({
     ...row,
@@ -216,11 +231,11 @@ function publicLineupsSection(revealOnScroll = false, limit = 10) {
       .map((combination) => combination.lord))],
   }));
   return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="public-popular">
-    <div class="hdr"><div><h2 class="d">公开阵容榜</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按源站份额展示 ${rows.length} 套，源页共 ${publicMeta.gameCount.toLocaleString()} 场对局、${publicMeta.sampleCount.toLocaleString()} 份样本。</p></div><a class="btn sm" href="${esc(publicMeta.lineupSourceUrl)}" target="_blank" rel="noreferrer">whatsYour.fun 原榜</a></div>
+    <div class="hdr"><div><h2 class="d">公开阵容榜</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按公开份额展示 ${rows.length} 套，共 ${publicMeta.gameCount.toLocaleString()} 场对局、${publicMeta.sampleCount.toLocaleString()} 份样本。</p></div></div>
     <div class="rs2grid">${rows.map((row) => `<article class="rs2row public-lineup" data-lineup="${esc(row.name)}" ${cpSearchAttrs(row)}>
       <div class="rs2name"><b class="d">${esc(row.name)}</b><span>${esc(row.heroes.length ? row.heroes.join('、') : row.faction)}</span></div>
       <div class="rs2stats"><span>份额 <b>${publicPct(row.sharePct)}</b></span><span>登顶 <b>${publicPct(row.firstPct)}</b></span><span>前三 <b>${publicPct(row.top3Pct)}</b></span></div>
-      <a class="btn sm" href="${esc(row.url)}" target="_blank" rel="noreferrer">查看来源</a>
+      ${publicLineupActionsHTML(row)}
     </article>`).join('')}</div>
   </section>`;
 }
@@ -228,11 +243,11 @@ function publicLineupsSection(revealOnScroll = false, limit = 10) {
 function wikiLineupsSection(rows = PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10), revealOnScroll = false) {
   const meta = PUBLIC_SOURCES.meta.wxqWiki;
   return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="wiki-lineups">
-    <div class="hdr"><div><h2 class="d">知识库社区阵容</h2><p>社区使用量、玩家评分与点赞 · ${esc(meta.visibleDate || meta.snapshotDate)} 榜单 · 已采集公开列表 ${meta.collectedLineupCount} / ${meta.lineupCount} 套。使用量按源页万次精度记录。</p></div><a class="btn sm" href="${esc(meta.sourceUrl)}" target="_blank" rel="noreferrer">万象棋知识库</a></div>
+    <div class="hdr"><div><h2 class="d">社区阵容榜</h2><p>社区使用量、玩家评分与点赞 · ${esc(meta.visibleDate || meta.snapshotDate)} 榜单 · 已采集公开列表 ${meta.collectedLineupCount} / ${meta.lineupCount} 套。使用量按页面万次精度记录。</p></div></div>
     ${rows.length ? `<div class="rs2grid">${rows.map((row) => `<article class="rs2row wiki-lineup" data-wiki-key="${esc(row.key)}" ${cpSearchAttrs(row)}>
       <div class="rs2name"><b>${esc(row.name)}</b><span>${row.lords.map(esc).join('、')} · ${row.heroes.map(esc).join('、')}</span></div>
       <div class="rs2stats"><span>社区使用 <b>${wan(row.uses)}</b></span><span>玩家评分 <b>${row.score == null ? '待评分' : row.score.toFixed(1)}</b></span><span>赞 <b>${row.likes?.toLocaleString() ?? '—'}</b></span></div>
-      <a class="btn sm" href="${esc(row.url)}" target="_blank" rel="noreferrer">查看攻略</a>
+      ${publicLineupActionsHTML(row)}
     </article>`).join('')}</div>` : '<p class="small">当前采集的社区条目中，暂无同时匹配主核、阵容成员与棋手的条目。</p>'}
   </section>`;
 }
@@ -335,7 +350,7 @@ async function showAnswer(ban, o = {}) {
 // ---------- 页面：路线列表 ----------
 function routesPage() {
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>打法按官方卡面编写，匹配的同体系组合表现来自 whatsYour.fun。${publicScope()}。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>打法按官方卡面编写，匹配的同体系组合表现按 ${publicScope()} 展示。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
     ${routeGroups()}
   </section>
   ${publicLineupsSection()}${wikiLineupsSection(PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10))}`;
@@ -381,7 +396,7 @@ function routeS2Context(r) {
   const m = s2.meta;
   const matches = s2.records.filter((x) => x.heroes.includes(r.carry)).sort((x, y) => y.st.n - x.st.n || x.rosterKey.localeCompare(y.rosterKey, 'en'));
   return `<section class=\"wrap sec rv\" id=\"route-s2-context\" data-route=\"${esc(r.id)}\">
-    <div class=\"hdr\"><div><h2 class=\"d\">历史 S2 阵容样本</h2><p>datawxq 存档 · 万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
+    <div class=\"hdr\"><div><h2 class=\"d\">历史 S2 阵容样本</h2><p>历史快照 · 万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
     <p class=\"small rs2note\">从 ${esc(m.discoveryCount)} 套候选中，${esc(m.officialMatchCount)} 套与官方阵容精确匹配。按主核列出阵容组与变阵。成绩按原快照的阵容组口径保存，不代表完整路线表现。</p>
     ${matches.length ? `<div class=\"rs2grid\">${matches.map((x) => `<article class=\"rs2row\" data-roster-key=\"${esc(x.rosterKey)}\">
       <div class=\"rs2name\"><b>${esc(x.name)}</b><span>${x.heroes.map(esc).join('、')}</span></div>
@@ -410,11 +425,11 @@ function routePublicContext(route) {
   const rows = routeCombinations(route, PUBLIC_SOURCES);
   const wikiRows = routeWikiLineups(route, PUBLIC_SOURCES).slice(0, 3);
   return `<section class=\"wrap sec rv\" id=\"route-public-context\">
-    <div class=\"hdr\"><div><h2 class=\"d\">同体系公开组合</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按相同主核、至少五张英雄重合和适配棋手匹配源站阵容。</p></div><a class=\"btn sm\" href=\"${esc(publicMeta.sourceUrl)}\" target=\"_blank\" rel=\"noreferrer\">whatsYour.fun</a></div>
+    <div class=\"hdr\"><div><h2 class=\"d\">同体系公开组合</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按相同主核、至少五张英雄重合和适配棋手匹配。</p></div></div>
     ${rows.length ? `<div class=\"rs2grid\">${rows.map((row) => `<article class=\"rs2row public-combination\" data-lord=\"${esc(row.lord)}\">
       <div class=\"rs2name\"><b>${esc(row.lord)} × ${esc(row.lineup)}</b><span>${row.heroes.map(esc).join('、')}</span></div>
       <div class=\"rs2stats\"><span>平均第 <b>${row.avg.toFixed(2)}</b> 名</span><span>份额 <b>${publicPct(row.sharePct)}</b></span><span>登顶 <b>${publicPct(row.firstPct)}</b></span><span>前三 <b>${publicPct(row.top3Pct)}</b></span></div>
-      <a class=\"btn sm\" href=\"${esc(row.lineupUrl)}\" target=\"_blank\" rel=\"noreferrer\">查看阵容</a>
+      ${publicLineupActionsHTML({ name: row.lineup, heroes: row.heroes, lords: [row.lord], url: row.lineupUrl })}
     </article>`).join('')}</div>` : '<p class=\"small public-missing\">当前公开榜单暂无满足匹配条件的组合。</p>'}
   </section>${wikiLineupsSection(wikiRows, true)}`;
 }
@@ -444,7 +459,7 @@ function routePage(id) {
       <p class="idea">${esc(r.idea)}</p>
       <div class="lr">${lordsHTML}</div>
       ${combinationStats(row)}
-      <p class="share">${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。以上成绩只表示源站已公开的同体系组合。</p>
+      <p class="share">${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。以上成绩只表示已公开的同体系组合。</p>
       <div class="acts">
         <a class="btn go" href="/play/${esc(id)}?lord=${esc(encodeURIComponent(lordFor(r).lord))}">${I.play}开始对局</a>
         ${f.code ? `<button class="btn" data-code="${id}">${I.copy}阵容码</button>` : ''}
@@ -516,7 +531,7 @@ function routePage(id) {
   ${f.code ? `<section class="wrap sec rv">${codeBlock(r, f.code)}</section>` : ''}
 
   <section class="wrap sec rv">
-    <details class="box" id="route-history"><summary>${routeStatsSnapshot()} · 查看旧路线统计</summary><p class="small">datawxq 存档 · ${esc(s.label)} · ${s.games.toLocaleString()} 局，平均第 ${s.avg} 名，前三 ${Math.round(s.top3)}%，吃鸡 ${Math.round(s.win)}%，其中 ${Math.round(s.share * 100)}% 的对局终局有${esc(r.sig)}。${f.done ? `${esc(f.done.label)} · ${f.done.games.toLocaleString()} 局，平均第 ${f.done.avg} 名。` : ''}</p></details>
+    <details class="box" id="route-history"><summary>${routeStatsSnapshot()} · 查看旧路线统计</summary><p class="small">${esc(s.label)} · ${s.games.toLocaleString()} 局，平均第 ${s.avg} 名，前三 ${Math.round(s.top3)}%，吃鸡 ${Math.round(s.win)}%，其中 ${Math.round(s.share * 100)}% 的对局终局有${esc(r.sig)}。${f.done ? `${esc(f.done.label)} · ${f.done.games.toLocaleString()} 局，平均第 ${f.done.avg} 名。` : ''}</p></details>
     <p class="small">站位、出价上限和每阶段的买法来自卡面机制和社区打法。<button class="link" data-note>数据说明</button></p>
   </section>`;
 }
@@ -692,7 +707,7 @@ function lordsPage() {
   const list = Object.entries(L).sort((a, b) => a[0].localeCompare(b[0], 'zh-Hans-CN'));
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">棋手</h2><p>按已发布的棋手 × 阵容组合显示表现。没匹配到完整路线结构时不推算数据。</p></div><button class="btn sm" data-owned>设置我有的棋手</button></div>
-    <p class="src">whatsYour.fun · ${esc(publicMeta.snapshotDate)} 快照 · ${publicScope()}</p>
+    <p class="src">${esc(publicMeta.snapshotDate)} 快照 · ${publicScope()}</p>
     <div class="lgrid">${list.map(([n, v]) => {
     const row = lordCombinations(n)[0];
     return `<button class="lc" data-lord="${esc(n)}" style="--lc:${LC[n] || 'var(--act)'}">
@@ -985,7 +1000,7 @@ function cpCurrentSeason() {
     : m.discoveryScope === 'topPlayers' ? '「顶尖棋手」来源' : '已核对的候选来源';
   const excludedSummary = m.excludedCount > 0 ? `另有 ${m.excludedCount} 组详情核验未通过，已排除。` : '';
   return `<section id="s2-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d">历史 S2 阵容统计</h2><p>datawxq 存档 · 万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
+    <div class="hdr"><div><h2 class="d">历史 S2 阵容统计</h2><p>历史快照 · 万象大赛 · 近 ${esc(m.windowDays)} 天 · ${esc(m.version)} · 更新于 ${esc(m.statsFetchedAt.slice(0, 10))}</p></div></div>
     <div class="cpsum">从${esc(discoverySource)}按最低 ${esc(m.discoveryMinimumCount ?? '—')} 场筛得 ${esc(m.discoveryTotal ?? m.discoveryCount)} 组（${esc(m.discoveryPageCount ?? '—')} 页），统计口径为全服。对照本次抓取的腾讯官网阵容 ${esc(m.officialFeedPages ?? '—')} 页、${esc(m.officialFeedRecords ?? '—')} 套，${esc(m.officialMatchCount)} 组英雄名单完全一致；详情核验后收录 ${esc(m.matchedCount)} 套，其余候选不收录。${esc(excludedSummary)}共 ${esc(m.variantsTotal)} 条变阵。</div>
     <div class="cpgrid">${s2.records.map((r) => cpCard(r, { current: true })).join('')}</div>
   </section>`;
@@ -999,7 +1014,7 @@ function compsPage() {
       <h2 class="d">阵容</h2><p>阵容数据没有载入，刷新一下试试。</p></section>`;
   }
   return `${cpSearchControls()}${publicLineupsSection(false, PUBLIC_SOURCES.whatsYour.lineups.length)}${wikiLineupsSection(PUBLIC_SOURCES.wxqWiki.lineups, false)}${cpCurrentSeason()}<section id="historical-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">历史阵容</h2><p>datawxq 存档 · 保留旧版官方社区阵容与 ${esc(String(m.statsFetchedAt || '').slice(0, 10))} 的统计快照，不与 S2 混算。</p></div></div>
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">历史阵容</h2><p>保留旧版官方社区阵容与 ${esc(String(m.statsFetchedAt || '').slice(0, 10))} 的统计快照，不与 S2 混算。</p></div></div>
     <div class="cpsum">共 ${recs.length} 套 · ${m.withStats || 0} 套有对局统计 · ${m.withVariants || 0} 套有变阵（${m.variantsTotal || 0} 条）${m.withRetiredHeroes ? ` · ${m.withRetiredHeroes} 套含下架牌，保留作历史记录` : ''}</div>
     ${cpRank()}
     <div class="cpgrid">${recs.map((r) => cpCard(r)).join('')}</div>
@@ -1030,20 +1045,20 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet || e.target.clos
 
 function openNote() {
   openSheet(`<h2 class="d">数字怎么来的</h2>
-    <p>当前组合表现来自 whatsYour.fun 的公开阵容与棋手 × 阵容榜。社区使用量和玩家评分来自万象棋知识库。路线打法仍由本站按官方卡面与机制编写。</p>
+    <p>路线打法按官方卡面与机制编写。公开组合和社区指标按各自统计口径展示。</p>
     <dl>
       <dt>平均名次</dt><dd>6 人一局，第 1 名最好，3.5 是平均。</dd>
       <dt>前三 · 吃鸡</dt><dd>进前三、拿第一的对局比例。</dd>
       <dt>组合平均名次</dt><dd>统计对象是榜单中具体的棋手 × 阵容组合，不代表棋手所有对局，也不代表本站完整路线的成绩。路线展示只匹配相同主核、至少五张英雄重合且棋手适配的公开条目。</dd>
-      <dt>份额 · 登顶 · 前三</dt><dd>沿用 whatsYour.fun 页面公开指标。该来源没有逐条组合场次数，也没有按本局禁用拆分，因此不能从这里推出按禁用的成绩或可靠样本量。</dd>
-      <dt>历史搭档参考</dt><dd>旧 datawxq 快照中同一个主核的对局，比较有这张牌和没有这张牌的结果，扣除了这张牌在所有对局里的平均表现。</dd>
+      <dt>份额 · 登顶 · 前三</dt><dd>这些指标没有逐条组合场次数，也没有按本局禁用拆分，因此不能从这里推出按禁用的成绩或可靠样本量。</dd>
+      <dt>历史搭档参考</dt><dd>旧快照中同一个主核的对局，比较有这张牌和没有这张牌的结果，扣除了这张牌在所有对局里的平均表现。</dd>
       <dt>历史撞车参考</dt><dd>旧快照中同局多一个对手也打这个主核时的名次变化，扣除了对手阵容本身强弱的影响。</dd>
-      <dt>社区使用量 · 评分 · 点赞</dt><dd>万象棋知识库公开的社区指标，使用量按页面万次显示值记录，评分与点赞也不代表对局胜率。页面只公开渲染部分阵容卡片。</dd>
+      <dt>社区使用量 · 评分 · 点赞</dt><dd>使用量按页面万次显示值记录，评分与点赞也不代表对局胜率。当前页面只包含部分阵容卡片。</dd>
     </dl>
     <h3>没有数据的部分</h3>
     <p>站位、拍卖出价上限、每个阶段买哪些牌，来自卡面机制和社区打法。</p>
     <h3>历史存档</h3>
-    <p>旧路线统计来源 ${esc(FACTS.source)}；历史阵容统计 ${esc(String(COMPS.meta?.statsFetchedAt || '').slice(0, 10))}；S2 datawxq 样本 ${esc(String(COMPS.currentSeason?.meta?.statsFetchedAt || '').slice(0, 10))}。这些条目不参与当前公开组合展示。</p>`);
+    <p>旧路线统计快照 ${esc(routeStatsDate())}；历史阵容统计 ${esc(String(COMPS.meta?.statsFetchedAt || '').slice(0, 10))}；S2 样本 ${esc(String(COMPS.currentSeason?.meta?.statsFetchedAt || '').slice(0, 10))}。这些条目不参与当前公开组合展示。</p>`);
 }
 
 // 完整棋手池：官方卡池里的 lords，不按是否有样本或推荐路线过滤。

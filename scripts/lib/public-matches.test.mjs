@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { routeCombinations, bestRouteCombination, routeWikiLineups } from '../../site/dist/data/public-matches.js';
+import { routeCombinations, bestRouteCombination, routeWikiLineups, publicLineupActions } from '../../site/dist/data/public-matches.js';
 import { PUBLIC_SOURCES } from '../../site/dist/data/public-sources.js';
 import { ROUTES } from '../../site/dist/data/plan.js';
 
@@ -79,4 +79,91 @@ test('accepts a changing public snapshot without inventing a match', () => {
   }
   assert.deepEqual(routeCombinations(route, {}), []);
   assert.deepEqual(routeWikiLineups(route, {}), []);
+});
+
+const publicLineup = { ...lineup, lords: ['棋手'], key: 'unknown' };
+const record = { code: '12345678901234567', heroes, lords: ['棋手'] };
+const currentRoute = { ...route, id: 'fixture' };
+
+test('public actions copy only a complete roster match in record priority order', () => {
+  const records = [record, { ...record, code: '23456789012345678' }];
+  const actions = publicLineupActions({ ...publicLineup, heroes: [...heroes].reverse() }, { records });
+  assert.equal(actions.code, record.code);
+  assert.equal(actions.retired, false);
+  assert.equal(actions.guideUrl, publicLineup.url);
+  assert.equal(actions.route, null);
+  assert.equal(publicLineupActions({ ...publicLineup, heroes: [...heroes, heroes[0]] }, { records }).code, record.code);
+});
+
+test('public actions prioritize a real record identity including short preset codes', () => {
+  const preset = { ...record, code: '10006', preset: true };
+  const records = [record, preset];
+  assert.equal(publicLineupActions({ ...publicLineup, key: preset.code }, { records }).code, preset.code);
+  assert.equal(publicLineupActions({ ...publicLineup, url: `https://wxqwiki.com/lineup/${preset.code}/?view=full#guide` }, { records }).code, preset.code);
+  assert.equal(publicLineupActions({ ...publicLineup, key: preset.code, heroes: heroes.slice(0, 5) }, { records }).code, null);
+});
+
+test('public actions never turn an unknown ID, slug or unverified code field into a code', () => {
+  for (const entry of [
+    { ...publicLineup, key: '10006' },
+    { ...publicLineup, key: 'not-a-code', url: 'https://whatsyour.fun/lineups/not-a-code' },
+    { ...publicLineup, url: 'https://wxqwiki.com/lineup/12345678901234567' },
+    { ...publicLineup, code: '12345678901234567' },
+    { ...publicLineup, code: 'not-a-code' },
+  ]) {
+    assert.equal(publicLineupActions(entry).code, null);
+  }
+  assert.equal(publicLineupActions(publicLineup, { records: [{ ...record, code: 'not-a-code' }] }).code, null);
+});
+
+test('public actions can link a similar route without copying a different roster code', () => {
+  const entry = { ...publicLineup, heroes: [...heroes.slice(0, 5), '外援'] };
+  const actions = publicLineupActions(entry, { records: [record], routes: [currentRoute] });
+  assert.equal(actions.code, null);
+  assert.equal(actions.route, currentRoute);
+  assert.equal(actions.guideUrl, '/r/fixture');
+});
+
+test('public actions require compatible known lords and allow an unknown lord list', () => {
+  const options = { records: [record], routes: [currentRoute] };
+  const rejected = publicLineupActions({ ...publicLineup, key: record.code, lords: ['其他棋手'] }, options);
+  assert.equal(rejected.code, null);
+  assert.equal(rejected.route, null);
+  assert.equal(rejected.guideUrl, publicLineup.url);
+  for (const lords of [[], undefined]) {
+    const actions = publicLineupActions({ ...publicLineup, lords }, options);
+    assert.equal(actions.code, record.code);
+    assert.equal(actions.route, currentRoute);
+    assert.equal(publicLineupActions(publicLineup, { records: [{ ...record, lords }] }).code, record.code);
+  }
+});
+
+test('public actions choose the closest route with the carry and five distinct shared heroes', () => {
+  const looser = { ...currentRoute, id: 'looser', board: heroes.slice(0, 5).map((h) => ({ h })) };
+  assert.equal(publicLineupActions(publicLineup, { routes: [looser, currentRoute] }).route, currentRoute);
+  for (const incomplete of [heroes.slice(1), heroes.slice(0, 4), ['主核', '甲', '甲', '甲', '甲']]) {
+    const actions = publicLineupActions({ ...publicLineup, heroes: incomplete }, { routes: [currentRoute] });
+    assert.equal(actions.route, null);
+    assert.equal(actions.guideUrl, publicLineup.url);
+  }
+  assert.equal(publicLineupActions({ ...publicLineup, heroes: heroes.slice(0, 5) }, { routes: [currentRoute] }).route, currentRoute);
+});
+
+test('public actions flag retired heroes and retain an old code with the source guide fallback', () => {
+  for (const retiredHeroes of [['甲'], new Set(['甲'])]) {
+    const actions = publicLineupActions(publicLineup, { records: [record], routes: [currentRoute], retiredHeroes });
+    assert.deepEqual(actions, { code: record.code, retired: true, route: null, guideUrl: publicLineup.url });
+  }
+});
+
+test('public actions retain the HTTPS guide for empty rosters and reject invalid source URLs', () => {
+  const options = { records: [record, { ...record, heroes: [] }], routes: [currentRoute] };
+  for (const emptyHeroes of [[], undefined]) {
+    assert.deepEqual(publicLineupActions({ ...publicLineup, heroes: emptyHeroes }, options), {
+      code: null, retired: false, route: null, guideUrl: publicLineup.url,
+    });
+  }
+  for (const url of ['http://wxqwiki.com/lineup/1', 'javascript:alert(1)', '/relative-guide', '']) {
+    assert.equal(publicLineupActions({ ...publicLineup, url }).guideUrl, null);
+  }
 });
