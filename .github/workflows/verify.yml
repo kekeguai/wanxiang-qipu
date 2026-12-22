@@ -22,6 +22,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
       - name: data/ 数据校验
         run: node scripts/validate.mjs
+      - name: 公开来源解析与路线匹配回归
+        run: node --test scripts/lib/public-sources.test.mjs scripts/lib/public-matches.test.mjs
+      - name: 自动更新真实变更判定回归
+        run: node --test scripts/check_real_diff.test.mjs
       - name: 数据完整性
         run: node scripts/verify-site.mjs
       - name: 发布清单与 site/dist 一致

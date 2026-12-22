@@ -1,6 +1,6 @@
 # 万象棋谱项目接手文档
 
-> 更新时间：2026-12-22  >  核对基线：`origin/main` → `2115da4`（PR #88 当前 S2 数据版标签）
+> 更新时间：2026-12-22  >  核对基线：`origin/main` → `801ed99`（PR #89 第三方数据来源核对）
 
 这份文档面向接手维护、数据更新、测试、发布和故障回退的人。项目是静态网站加 macOS 局内副驾，没有数据库、账号系统或后端 API。
 
@@ -22,10 +22,12 @@
 - PR #86：完整统计响应先同步保存后分类拒绝，合并提交 `1af709d`。若页面拒绝提示早于正文读完，最多等待 10 秒收尾已发起请求。
 - PR #87：更新 S2 `v261217` 近 7 天万象大赛样本并复核当前卡池路线说明，合并提交 `7f7fe00`。
 - PR #88：同步站点页眉与 S2 版本号，合并提交 `2115da4`，发布清单 `20261222-122054`。
+- PR #89：记录 whatsYour.fun、HOKACE 和万象棋知识库的公开数据口径，合并提交 `801ed99`。
+- 后续常规统计更新使用 whatsYour.fun 公开榜单与万象棋知识库公开条目。执行 `npm run update:public` 生成 `site/dist/data/public-sources.js`，再同步 README 并校验。首页和路线页显示能与当前路线、棋手匹配的公开组合表现，知识库条目按社区使用量、玩家评分和点赞展示。旧 datawxq 快照保留来源与日期，列入历史信息。
 - 当前 S2 样本为 `v261217`，于 2026-12-21 通过隔离后台本机 Chrome 页面点击采集，页面操作间隔 30 秒。筛选的 `gameType=2` 对应万象大赛，`gameType=170` 对应巅峰赛。候选来源为顶尖棋手，接口的统计范围为 `allPlayers`，两者记录不同字段。36 组候选分 3 页；同期腾讯官方阵容完整读取 25 页、500 条；27 组精确匹配，26 套详情核验通过、297 条变阵，1 组因明确样本不足响应排除，9 组未匹配。采集源与组装结果在本机 Git 忽略目录。
 - 历史阵容统计仍是 2026-12-04 快照（346,516 局），原查询为 `v261119 / gameType=2 / time=7 / allPlayers`。12 月 21 日本机 Chrome 首屏默认巅峰赛查询返回 HTTP 200、code `42000`、`success=false` 和通用系统异常信息，没有数据内容。按间隔 30 秒真实点击万象大赛后，目标查询成功返回 code `1`、`success=true`。因此默认未选中的巅峰赛拒绝没有阻止目标数据采集。其后完整万象大赛结果仍只匹配 4/274 个历史社区阵容键，不能代替历史阵容全量快照。历史统计仍保留原快照；路线榜单、检索器和 `facts.js` 的统计源仍标为 2026-09-25。
 - 2026-12-21 夜间更新后：S2 为 36 组候选、26 组核验详情与 297 条变阵，1 组仅因精确的样本不足业务响应排除。当前阵容榜单和 `README.md` 热门回顾已生成；历史阵容 2026-12-04 样本及路线统计 2026-09-25 样本没有用部分查询替换。官方卡池来源表和路线嬴律说明已复核当前官方文本。
-- 最近一次本地验证：`npm test` 通过（UI 127/127，副驾回放通过）；S2 13/13、取证 48/48、不变量 29/29、`validate`、README 检查、站点验证和 release SHA-256 检查通过。发布清单为 `20261222-122054`。
+- 此前发布验证：`npm test` 通过（UI 127/127，副驾回放通过）；S2 13/13、取证 48/48、不变量 29/29、`validate`、README 检查、站点验证和 release SHA-256 检查通过。发布清单为 `20261222-122054`。
 - 2026-12-22 外部公开数据核对报告在 [`docs/data-source-review-2026-12-22.md`](data-source-review-2026-12-22.md)。whatsYour.fun 的巅峰赛组合表现、HOKACE 的万象大赛终局结构和万象棋知识库社区条目各有不同口径；这三站中没有来源提供当前、按禁用拆分且完整注明棋手与样本数的数据。该报告用于交叉核对，不能直接重排开局推荐。
 - 接手前先确认工作树和远端：
 
@@ -43,6 +45,7 @@ git rev-parse origin/main
 | `site/dist/app.js` | 原生 ES 模块前端、History 路由、页面模板和交互 |
 | `site/dist/data/plan.js` | 人写的路线、禁用推荐、阶段、站位、天赋、装备、规则；不写统计数字 |
 | `site/dist/data/facts.js` | `build_facts.mjs` 生成的路线和棋手统计 |
+| `site/dist/data/public-sources.js` | whatsYour 公开榜单、知识库可见社区条目及来源元数据 |
 | `site/dist/data/cards.json` | 官方卡池 |
 | `site/dist/data/comps.json` | 前端阵容数据；由构建脚本裁剪/生成 |
 | `data/comps.json` | 阵容构建源和归纳结果，不含前端所需的全部裁字段 |
@@ -94,7 +97,7 @@ CHROME="C:/Program Files/Google/Chrome/Application/chrome.exe" npm test
 
 ## 5. 数据更新流程
 
-完整流程见 [`docs/data-pipeline.md`](data-pipeline.md)。不要绕过可见浏览器流程直接重放签名接口；遇到验证码、限流或访问拒绝应停止，不绕过。
+完整流程见 [`docs/data-pipeline.md`](data-pipeline.md)。官方卡池与公开榜单分别更新，快照来源与日期分别记录。
 
 ### 官方卡池更新
 
@@ -107,7 +110,23 @@ node scripts/build_facts.mjs
 
 也可以使用完整且明确命名的本地快照：`python3 scripts/build_data.py --raw research/raw-YYYYMMDD`。不要覆盖已有日快照；脚本会校验五个端点和必需图片。
 
-### 榜单和社区阵容
+### 公开榜单与社区条目
+
+```sh
+npm run update:public
+node scripts/sync_readme.mjs
+node --test scripts/lib/public-sources.test.mjs
+npm run verify
+node scripts/sync_readme.mjs --check
+```
+
+采集器只对 whatsYour 的组合榜、阵容榜和知识库的阵容库、强度榜发起公开页面 GET，解析服务端渲染内容。全部页面完整解析、whatsYour 两榜日期与筛选口径一致后才原子写入输出，失败时保留旧快照。知识库目录总数和实际采集条目数分别保留。
+
+whatsYour 组合行缺少各自场次数和按禁用拆分的表现，知识库的使用量与评分按社区指标展示。新来源与旧棋手全局统计、全服变阵分别保留口径。开局顺序仍由 `BANS.picks` 攻略维护，当前组合表现单独显示。
+
+### 可选历史维护
+
+以下脚本维护旧 datawxq 与官方社区快照。datawxq 访问继续遵循本机隔离后台 Chrome 页面操作和约 30 秒间隔，同一时刻只有一条采集流程。遇到验证码、限流或目标查询拒绝即停止。
 
 ```sh
 node scripts/fetch_meta.mjs
@@ -121,7 +140,7 @@ node scripts/build_comps_site.mjs
 
 原始社区快照可能包含作者昵称、用户 ID、头像，只留本地；不要把原始快照提交到仓库。没有外部快照时不要猜测或手改 `data/comps.json`。
 
-### S2 更新
+### 历史 S2 维护
 
 S2 更新必须保留候选来源、统计口径、版本、时间窗、官方 feed 页数/记录数、匹配数和未匹配键。页面候选来源与 API 的 `statisticsScope` 分别记录，本次页面显示「顶尖棋手」，统计响应为 `allPlayers`。只将与官方 roster 精确匹配且详情核验完整的组写入 `data/s2-comps.json`。本次第 27 组详情明确返回样本不足，精确响应及同口径请求证据已计入排除组，采集随即停止。生成后至少运行：
 

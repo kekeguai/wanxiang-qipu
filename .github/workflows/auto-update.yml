@@ -1,8 +1,8 @@
 name: auto-update
 
-# 官方卡池更新后自动重建站点数据，开 PR 等人工审核，合并后 Vercel 重新部署。
-# 只跑官方无风控接口（scripts/build_data.py --fetch → game.gtimg.cn）。
-# datawxq 的统计/变阵抓取不在本工作流内：那边有 IP 风控，抓一次就可能封。
+# 自动更新官方卡池和公开阵容来源，开 PR 等人工审核，合并后 Vercel 重新部署。
+# 对局组合取 whatsYour.fun 公开页面，社区目录取万象棋知识库公开页面。
+# datawxq 统计/变阵仅为带日期的历史存档，不再作为常规更新来源。
 # 2026-12-03 恢复 schedule，已加步骤级超时；若再次连续超时会改为手动。
 
 on:
@@ -67,8 +67,15 @@ jobs:
 
       - name: 生成阵容页数据（comps.json）
         run: node scripts/build_comps_site.mjs
+
+      - name: 更新公开阵容来源
+        run: npm run update:public
+
       - name: 生成每路由静态页与 sitemap（SEO）
         run: node scripts/build_seo_pages.mjs
+
+      - name: 同步 README 榜单
+        run: node scripts/sync_readme.mjs
 
       - name: 数据校验
         run: npm run validate
@@ -121,18 +128,20 @@ jobs:
           delete-branch: false
           add-paths: |
             site/dist
-          commit-message: "data: 官方数据自动更新 ${{ steps.d.outputs.d }}"
-          title: "data: 官方数据自动更新 ${{ steps.d.outputs.d }}"
+            README.md
+          commit-message: "data: 公开来源自动更新 ${{ steps.d.outputs.d }}"
+          title: "data: 公开来源自动更新 ${{ steps.d.outputs.d }}"
           body: |
-            官方卡池自动抓取 + 站点数据重建。
+            官方卡池与公开阵容来源自动更新 + 站点数据重建。
 
-            流水线：`build_data.py --fetch` → `build_assets_v5.py` → `build_facts.mjs` → `build_comps_site.mjs` → `validate` → `make_release.py`
+            流水线：`build_data.py --fetch` → `build_assets_v5.py` → `build_facts.mjs` → `build_comps_site.mjs` → `update_public_sources.mjs` → `build_seo_pages.mjs` → `sync_readme.mjs` → 校验和发布清单。
 
             - 数据源：game.gtimg.cn 官方卡牌接口（无风控）。
-            - 不含 datawxq 统计/变阵抓取：那部分有 IP 风控，只在本地跑。
+            - 公开对局组合来自 whatsYour.fun，社区使用量与评分来自万象棋知识库。
+            - datawxq 的历史统计和变阵不再参与常规更新。
             - `site/dist/data/cards.json` 的 `meta.snapshot` 和 `site/dist/release.json` 的 release 号会变，属正常。
             - 合并后 Vercel 自动重新部署。
 
-            审核要点：卡图/立绘是否齐全、`npm run verify` 是否通过、`site/dist/data/plan.js` 里的路线是否还有牌被改名或下架。
+            审核要点：公开榜单日期和口径是否一致、卡图/立绘是否齐全、README 与站点校验是否通过，以及路线中是否有牌被改名或下架。
           labels: |
             data

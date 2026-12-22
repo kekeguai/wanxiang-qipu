@@ -21,6 +21,7 @@ const { SITE, SEO, PAGES, routeSeo, playSeo } = await load(path.join(DIST, 'data
 const { ROUTES } = await load(path.join(DIST, 'data', 'plan.js'));
 const comps = JSON.parse(readFileSync(path.join(DIST, 'data', 'comps.json'), 'utf8'));
 const cards = JSON.parse(readFileSync(path.join(DIST, 'data', 'cards.json'), 'utf8'));
+const { PUBLIC_SOURCES } = await load(path.join(DIST, 'data', 'public-sources.js'));
 const statsDate = String(comps.currentSeason?.meta?.statsFetchedAt || comps.meta?.statsFetchedAt || '').slice(0, 10);
 const cardSnapshot = String(cards.meta?.snapshot || '');
 const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
@@ -28,13 +29,13 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(statsDate) || !cardsDate) {
   console.error('数据元数据缺少有效更新日期');
   process.exit(1);
 }
-const updateText = `更新于 统计 ${statsDate} · 卡池 ${cardsDate}`;
-const currentSeasonMeta = comps.currentSeason?.meta;
-const currentSeason = typeof currentSeasonMeta?.season === 'string' ? currentSeasonMeta.season.trim() : '';
-const currentVersion = typeof currentSeasonMeta?.version === 'string' && /^v\d+$/.test(currentSeasonMeta.version)
-  ? currentSeasonMeta.version
-  : '';
-const brandLabel = currentVersion ? `${currentSeason || '当前'} ${currentVersion} 数据版` : '数据版';
+const publicDate = String(PUBLIC_SOURCES.meta?.whatsYour?.snapshotDate || '');
+if (!/^\d{4}-\d{2}-\d{2}$/.test(publicDate)) {
+  console.error('公开来源快照缺少有效日期');
+  process.exit(1);
+}
+const updateText = `更新于 公开数据 ${publicDate} · 卡池 ${cardsDate}`;
+const brandLabel = `公开数据 ${publicDate}`;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

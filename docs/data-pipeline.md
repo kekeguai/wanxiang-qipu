@@ -1,18 +1,17 @@
 # 更新数据
 
-游戏更新后，按这个顺序重跑。每一步的输入、输出都写在下面；不需要的步骤可以跳过（比如只换了平衡数值，就不用重做素材）。
+常规更新使用官方卡池、whatsYour.fun 公开榜单和万象棋知识库公开条目。每一步的输入、输出都写在下面，素材未变时可跳过素材步骤。旧 datawxq 快照及其维护脚本保留在历史维护章节。
 
 ```mermaid
 flowchart TB
   A["1 官方卡牌<br>build_data.py --fetch"] --> B["2 卡图转 WebP<br>build_assets_v5.py"]
   B --> C["3 游戏内卡面渲染<br>fetch_art.py"]
-  D["4 榜单<br>fetch_meta.mjs → build_meta.py"] --> G
-  E["5 检索器<br>explore.mjs → build_evidence.py"] --> G
-  F["6 社区阵容<br>trim_lineups.py"] --> G
-  P["7 改打法<br>plan.js"] --> G
-  G["8 数字<br>build_facts.mjs"] --> H["9 验证<br>verify-site · verify-ui"]
-  H --> I["10 README 与配图<br>sync_readme · build_readme_images"]
-  I --> J["11 发布<br>make_release.py"]
+  D["4 公开榜单与社区条目<br>update_public_sources.mjs"] --> PS["public-sources.js"]
+  P["5 改打法<br>plan.js"] --> G
+  G["6 历史数字适配<br>build_facts.mjs"] --> H["7 验证<br>verify-site · verify-ui"]
+  PS --> H
+  H --> I["8 README 与配图<br>sync_readme · build_readme_images"]
+  I --> J["9 发布<br>make_release.py"]
 ```
 
 ## 准备
@@ -22,7 +21,7 @@ pip3 install -r requirements.txt     # Pillow、numpy、opencv-python、fonttool
 brew install potrace                 # 阵营 / 关键词图标矢量化（build_assets_v5.py）
 ```
 
-还需要 Node 22+ 和 Google Chrome（抓 datawxq 页面、测试、截图都通过 Chrome DevTools 协议，不装 Puppeteer）。Chrome 不在默认位置时设 `CHROME=<路径>`；`fetch_stats.mjs` 与 `fetch_variants.mjs` 读的是 `CHROME_PATH`，两个变量都设上最省事。
+还需要 Node 22+。公开榜单采集使用普通页面 GET，浏览器测试和截图需要 Google Chrome，通过 Chrome DevTools 协议运行。Chrome 不在默认位置时设 `CHROME=<路径>`。历史维护的 `fetch_stats.mjs` 与 `fetch_variants.mjs` 读取 `CHROME_PATH`。
 
 ## 1. 官方卡牌
 
@@ -55,7 +54,26 @@ python3 scripts/fetch_art.py
 
 下载官方「游戏内卡面渲染」，缩放存为 `site/dist/assets/art/*.webp`，写 `data/art.json`。查牌抽屉里的大卡面用这个。
 
-## 4. 榜单
+## 4. 公开榜单与社区条目
+
+```sh
+npm run update:public
+node scripts/sync_readme.mjs
+```
+
+`scripts/update_public_sources.mjs` 依次读取 whatsYour.fun 的 `/rankings/combinations`、`/rankings/lineups` 和万象棋知识库的 `/lineups`、`/tier`，解析服务端渲染的可见内容，生成 `site/dist/data/public-sources.js`。全部页面成功读取和解析、两个 whatsYour 榜单的日期与筛选口径一致后，才原子写入新快照。失败时命令退出并保留已有输出。
+
+| 来源 | 采集字段 | 快照记录 |
+|---|---|---|
+| whatsYour 组合榜 | 棋手、阵容、流派、份额、登顶率、前三率、平均名次 | 快照日、窗口起止、比赛模式、页面分段、全页对局及样本总数、页面覆盖率 |
+| whatsYour 阵容榜 | 阵容、流派、可见英雄、登场份额、登顶率、前三率、详情链接 | 与组合榜核对日期和筛选口径 |
+| 万象棋知识库阵容库 | 条目键、阵容、适配棋手、英雄、使用量、玩家评分、点赞、标签、详情链接 | 目录总数、实际读取卡片数、强度榜标题与可见日期 |
+
+组合榜与阵容榜按阵容名精确关联，并按 `/` 拆分流派标签，要求阵容榜的流派集合包含组合行的全部流派。符合条件的同名候选须唯一。路线还需要包含主核、至少五张英雄重合，组合棋手也需要属于该路线的适配棋手。未匹配的路线或所选棋手显示暂无当前统计。知识库保留条目身份和社区指标。
+
+whatsYour 未提供每条组合的场次数与按禁用拆分的成绩。知识库的使用量、评分和点赞按社区指标展示，其对局窗口与模式待说明。页面覆盖率的分母和两个站点上游样本独立性也待核实。现有 `facts.js`、`evidence.js`、S2 与历史阵容中的旧统计保留原来源和日期，后续常规更新读取这两个公开来源。
+
+## 可选历史维护 · datawxq 榜单
 
 ```sh
 node scripts/fetch_meta.mjs    # 约 3 分钟 → research/v2/datawxq-<今天>/
@@ -81,7 +99,7 @@ node scripts/fetch_stats.mjs --game-type 2 --gap 30000 --settle 3000 --first-wai
 
 若首屏默认查询就被拒绝，脚本会在改变模式前停止。遇到拒绝后不再发送后续请求或重试。页面先显示拒绝提示时，脚本最多等待 10 秒，让已发起请求的正文完成取证，超时仍保留请求记录和等待结果。取证文件包含完整响应正文和站点返回字段，只保留在本机忽略目录。
 
-## 5. 检索器
+## 可选历史维护 · 检索器
 
 ```sh
 node scripts/explore.mjs research/v2/explore/q-heroes.json research/v2/explore/r-heroes.json   # 约 50 分钟
@@ -92,7 +110,7 @@ python3 research/v3/deep.py             # 分析报告 → research/v3/deep-repo
 
 `q-*.json` 是查询清单：每条写明「必须有」「不能有」的卡和要读的标签页。`scripts/explore-probe.mjs` 用来探查检索器页面结构变了没有。
 
-## 6. 社区阵容
+## 可选历史维护 · 官方社区阵容快照
 
 社区阵容的原始分页（`research/v4/lineups/p*.js`）和合并结果（`all.json`）含作者昵称、用户 ID 和头像，只留在本地。
 
@@ -100,41 +118,42 @@ python3 research/v3/deep.py             # 分析报告 → research/v3/deep-repo
 python3 scripts/trim_lineups.py   # all.json → lineups.json（只留阵容码、名字、英雄、棋手、导入次数）
 ```
 
-## 7. 改打法
+## 5. 改打法
 
 打法在 `site/dist/data/plan.js`：阶段、禁用推荐、10 条路线（体检、机制链、站位、每阶段买法、天赋、转型）、陷阱、通用规则。写作规则写在文件开头：短句、动词开头、用游戏里的叫法，不写统计数字。
 
 先写机制假设和可证伪的预测，再查数据（见 `research/v3/hypotheses.md`）。
 
-## 8. 数字
+## 6. 历史数字适配
 
 ```sh
 node scripts/build_facts.mjs
 ```
 
-把 `plan.js` 的路线和 `meta.js`、`evidence.js`、`lineups.json` 对齐，生成 `facts.js`。控制台会打印每条路线的档位、主数字、「打成」数字、阵容码和搭档，改完打法先看一眼这里。路线 id 和榜单阵容家族的对应关系在脚本顶部的 `FAMILY`。
+把 `plan.js` 的路线和历史 `meta.js`、`evidence.js`、`lineups.json` 对齐，生成 `facts.js`。控制台打印的档位、棋手全部对局、「打成」数字和搭档都沿用历史来源日期，路线 id 和历史榜单阵容家族的对应关系在脚本顶部的 `FAMILY`。当前公开来源由第 4 步单独生成。
 
-## 9. 验证
+## 7. 验证
 
 ```sh
 node scripts/verify-site.mjs
 node scripts/verify-ui.mjs
+node --test scripts/lib/public-sources.test.mjs
 GPU=1 node scripts/verify-ui.mjs   # 可选：检查玻璃真的在画
 node copilot/test/run.mjs          # macOS：副驾完整流程
 ```
 
-`verify-ui.mjs` 里有几项断言写了具体结果（比如禁三分 → 香香 · 大河开团射、孙小宾三分 3.1），数据变了要一起更新。
+`verify-ui.mjs` 覆盖开局、路线、阵容和棋手页的来源口径及展示。更新数据后检查日期、匹配关系和历史标记，再按真实新快照更新相关预期。
 
-## 10. README 与配图
+## 8. README 与配图
 
 ```sh
-node scripts/sync_readme.mjs              # 重写 README 的「十套路线」「热门但别打」两张表
+node scripts/sync_readme.mjs              # 重写 README 的「十套路线」「当前阵容榜」两张表
 node scripts/build_readme_images.mjs      # 重做 docs/images/ 的横幅、设备展示、数据图、截图、副驾面板、动图
 ```
 
 配图的源页面在 `docs/src/`，直接读 `site/dist` 的数据和素材。
 
-## 11. 发布
+## 9. 发布
 
 ```sh
 python3 scripts/make_release.py   # 写 site/dist/release.json（每个文件的 SHA-256），打包到 releases/

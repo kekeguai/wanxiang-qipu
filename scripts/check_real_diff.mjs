@@ -51,7 +51,8 @@ function cardsDiff() {
   return JSON.stringify(a) === JSON.stringify(b) ? null : `${CARDS} 内容有变化（已忽略 meta.snapshot）`;
 }
 
-// release.json：忽略 release 时间戳，以及随 snapshot 变的 cards.json 哈希
+// release.json：忽略 release 时间戳、cards.json 哈希和 HTML 哈希。HTML 文件在下面逐个比较正文，
+// 这样能保留真实 SEO 内容变化，同时排除只更新了页脚卡池日期的哈希差异。
 function releaseDiff() {
   if (!existsSync(path.join(ROOT, REL))) fail(`${REL} 没有生成`);
   const a = JSON.parse(head(REL));
@@ -60,14 +61,31 @@ function releaseDiff() {
   delete b.release;
   if (a.files) delete a.files['data/cards.json'];
   if (b.files) delete b.files['data/cards.json'];
+  for (const files of [a.files, b.files]) {
+    if (!files) continue;
+    for (const name of Object.keys(files)) if (/\.html$/.test(name)) delete files[name];
+  }
   return JSON.stringify(a) === JSON.stringify(b) ? null : `${REL} 的文件清单有变化`;
 }
 
-// 其余文件：任何 tracked 改动或新增文件都算真实变更
+function sameHtmlIgnoringCardDate(before, after) {
+  const comparable = (html) => html.replace(/\r\n?/g, '\n')
+    .replace(/(更新于 公开数据 \d{4}-\d{2}-\d{2} · 卡池 )\d{4}-\d{2}-\d{2}/g, '$1<CARD_DATE>');
+  return comparable(before) === comparable(after);
+}
+
+// HTML 的真实内容按正文比较，只忽略模板页脚里自动写入的卡池快照日期。
+// 其余文件任何 tracked 改动或新增文件都算真实变更。
 function otherChanges() {
   const tracked = lines(git('diff', '--name-only', 'HEAD'));
   const untracked = lines(git('ls-files', '--others', '--exclude-standard'));
-  return [...new Set([...tracked, ...untracked])].filter((p) => !IGNORE.has(p));
+  const trackedSet = new Set(tracked);
+  return [...new Set([...tracked, ...untracked])].filter((p) => {
+    if (IGNORE.has(p)) return false;
+    if (!trackedSet.has(p) || !/^site\/dist\/.+\.html$/.test(p)) return true;
+    if (!existsSync(path.join(ROOT, p))) return true;
+    return !sameHtmlIgnoringCardDate(head(p), read(p));
+  });
 }
 
 const reasons = [cardsDiff(), releaseDiff()].filter(Boolean);

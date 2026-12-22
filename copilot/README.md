@@ -4,7 +4,7 @@
 
 ![副驾面板](../docs/images/screen-copilot.webp)
 
-判断和网站用同一套数据（`site/dist/data/plan.js` + `facts.js`）：路线、每个阶段买什么、拍卖出价上限都一样。
+判断和网站用同一套路线规则（`site/dist/data/plan.js`）：路线、每个阶段买什么、拍卖出价上限都一样。当前棋手 × 阵容表现采用网站接入的公开来源，历史统计不会作为副驾当前提示。
 
 ```
 iPad 画面 ──USB/AirPlay──▶ Mac 窗口

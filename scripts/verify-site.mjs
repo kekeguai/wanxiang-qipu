@@ -13,6 +13,7 @@ const D = path.join(ROOT, 'site/dist');
 const load = (p) => import(pathToFileURL(p).href);
 const { STAGES, BANS, ROUTES, TRAPS, RULES } = await load(path.join(D, 'data/plan.js'));
 const { FACTS } = await load(path.join(D, 'data/facts.js'));
+const { PUBLIC_SOURCES } = await load(path.join(D, 'data/public-sources.js'));
 const { ICONS } = await load(path.join(D, 'data/icons.js'));
 const cards = JSON.parse(readFileSync(path.join(D, 'data/cards.json')));
 const art = JSON.parse(readFileSync(path.join(D, 'data/art.json')));
@@ -82,6 +83,20 @@ for (const c of cards.heroes) {
 }
 for (const v of Object.values(art.card)) file(v);
 ok(RULES.length >= 6, '规则数');
+const whatsYour = PUBLIC_SOURCES.meta?.whatsYour;
+const wxqWiki = PUBLIC_SOURCES.meta?.wxqWiki;
+ok(/^\d{4}-\d{2}-\d{2}$/.test(whatsYour?.snapshotDate || ''), 'whatsYour.fun 快照日期');
+ok(whatsYour?.mode === '巅峰赛' && whatsYour.windowDays > 0 && whatsYour.startDate <= whatsYour.endDate, 'whatsYour.fun 模式和日期范围');
+ok(Number.isFinite(whatsYour?.gameCount) && whatsYour.gameCount > 0 && Number.isFinite(whatsYour?.sampleCount) && whatsYour.sampleCount > 0, 'whatsYour.fun 汇总场次与样本');
+ok(PUBLIC_SOURCES.whatsYour?.combinations?.length === whatsYour?.combinationCount && whatsYour.combinationCount > 0, 'whatsYour.fun 组合行数量');
+ok(PUBLIC_SOURCES.whatsYour?.lineups?.length === whatsYour?.lineupCount && whatsYour.lineupCount > 0, 'whatsYour.fun 阵容行数量');
+for (const row of PUBLIC_SOURCES.whatsYour?.combinations || []) {
+  ok(row.lord && row.lineup && row.faction && row.avg >= 1 && row.avg <= 6, `whatsYour.fun 组合行不完整 ${row.rank}`);
+  for (const percent of [row.sharePct, row.firstPct, row.top3Pct]) ok(percent >= 0 && percent <= 100, `whatsYour.fun 组合行百分比越界 ${row.rank}`);
+}
+ok(/^\d{4}-\d{2}-\d{2}$/.test(wxqWiki?.snapshotDate || '') && wxqWiki?.lineupCount > 0, '万象棋知识库榜单元数据');
+ok(PUBLIC_SOURCES.wxqWiki?.lineups?.length === wxqWiki?.collectedLineupCount && wxqWiki.collectedLineupCount > 0, '万象棋知识库公开条目数量');
+for (const row of PUBLIC_SOURCES.wxqWiki?.lineups || []) ok(row.key && row.name && row.uses >= 0 && row.heroes.length > 0 && /^https:\/\//.test(row.url), `万象棋知识库公开条目不完整 ${row.key}`);
 for (const p of ['index.html', 'app.js', 'app.css', 'glass.js', 'fonts/shuhei.woff2', 'assets/og.jpg', 'assets/icon.svg', 'robots.txt', 'sitemap.xml']) file(p);
 
 // 阵容页数据（scripts/build_comps_site.mjs 生成）：结构、外键、meta 计数、体积。
@@ -197,16 +212,11 @@ const headOf = (relPath) => {
     noindex: t.includes('<meta name="robots" content="noindex">'),
   };
 };
-const statsDate = String(comps.currentSeason?.meta?.statsFetchedAt || comps.meta?.statsFetchedAt || '').slice(0, 10);
 const cardSnapshot = String(cards.meta?.snapshot || '');
 const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
-const expectedFooter = `更新于 统计 ${statsDate} · 卡池 ${cardsDate}`;
-const currentSeasonMeta = comps.currentSeason?.meta;
-const currentSeason = typeof currentSeasonMeta?.season === 'string' ? currentSeasonMeta.season.trim() : '';
-const currentVersion = typeof currentSeasonMeta?.version === 'string' && /^v\d+$/.test(currentSeasonMeta.version)
-  ? currentSeasonMeta.version
-  : '';
-const expectedBrand = currentVersion ? `${currentSeason || '当前'} ${currentVersion} 数据版` : '数据版';
+const publicDate = String(PUBLIC_SOURCES.meta?.whatsYour?.snapshotDate || '');
+const expectedFooter = `更新于 公开数据 ${publicDate} · 卡池 ${cardsDate}`;
+const expectedBrand = `公开数据 ${publicDate}`;
 const footerPages = ['index.html', '404.html', ...PAGES.map((x) => x.path.slice(1) + '/index.html'), ...ROUTES.flatMap((r) => ['r/' + r.id + '/index.html', 'play/' + r.id + '/index.html'])];
 for (const rel of footerPages) {
   const t = readFileSync(path.join(D, rel), 'utf8');
