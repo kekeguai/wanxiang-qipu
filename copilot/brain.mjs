@@ -2,7 +2,7 @@
 //   node copilot/brain.mjs live   [--match 影片录制] [--fps 2] [--no-voice] [--lan] [--save]
 //   node copilot/brain.mjs replay <frames.jsonl> [--no-voice]      回放测试
 //   node copilot/brain.mjs demo   <frames.jsonl> [--every ms] [--until N]   不开游戏预览面板
-// 所有判断来自网站同一套数据（site/dist/data/plan.js + facts.js）；深想（可选）调用本机 claude CLI，只发送文字局面。
+// 路线规则与公开组合表现和网站共用；深想（可选）调用本机 claude CLI，只发送文字局面。
 import { spawn, execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, mkdirSync, appendFileSync, createReadStream } from 'node:fs';
@@ -10,8 +10,9 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { networkInterfaces } from 'node:os';
-import { STAGES, BANS, ROUTES, TRAPS } from '../site/dist/data/plan.js';
-import { FACTS } from '../site/dist/data/facts.js';
+import { STAGES, BANS, ROUTES } from '../site/dist/data/plan.js';
+import { PUBLIC_SOURCES } from '../site/dist/data/public-sources.js';
+import { bestRouteCombination } from '../site/dist/data/public-matches.js';
 import { HERO_NOTES, TALENT_NOTES } from './notes.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,7 +41,11 @@ const IMGS = Object.fromEntries([...DB.heroes, ...DB.lords].filter((c) => c.img)
 const ROUTE = new Map(ROUTES.map((r) => [r.id, r]));
 const STAGE = new Map(STAGES.map((s) => [s.id, s]));
 const onBoard = (r, name) => r.board.some((b) => b.h === name);
-const playable = (id, ban) => !ban || !FACTS.routes[id].bans.includes(ban);
+function playable(id, ban) {
+  const r = ROUTE.get(id);
+  const factions = [r.faction, HERO.get(r.carry)?.faction].filter((faction) => faction && faction !== '无阵营');
+  return !ban || !factions.includes(ban);
+}
 // 路线页「强在哪」里提到这张牌的那一步 = 它在这套里的作用
 const roleText = (r, name) => r.logic.find((n) => !n.lord && n.cards.includes(name))?.text || HERO_NOTES[name]?.[1] || '';
 const layout = existsSync(join(HERE, 'layout.json')) ? JSON.parse(readFileSync(join(HERE, 'layout.json'), 'utf8')) : {};
@@ -281,25 +286,26 @@ function adviseAuction() {
   state.headline = ranked[0] ? `拍${ranked[0].name} · ≤${ranked[0].cap} 能` : '拍卖';
   if (ranked[0]) say(`拍卖选${ranked[0].name}，最多${ranked[0].cap}能量`, 'auction:' + state.lots.join());
 }
-// 和网站开局推荐一致：按本局禁用的推荐路线顺序，第一条有这个棋手的路线优先；
-// 都不在推荐里时按棋手全部对局的平均名次排
+// 和网站开局推荐一致：先按 BANS，再按手工路线顺序和棋手适配回退。
+// 公开组合表现只作说明，不参与推荐排序。
 function adviseLord() {
   const ban = state.ban || '未知';
   const picks = (BANS[ban] || BANS['未知']).picks;
+  const routes = [...picks.map((id) => ROUTE.get(id)), ...ROUTES.filter((r) => !picks.includes(r.id))]
+    .filter((r) => playable(r.id, state.ban));
   const ranked = state.lords.map((n) => {
-    const avg = FACTS.lords[n]?.avg;
-    const avgText = avg ? `${n}的全部对局平均第 ${avg.toFixed(1)} 名。` : '';
-    const strength = avg ? (3.5 - avg) * 4 : -2;
-    const k = picks.findIndex((id) => ROUTE.get(id).lords.includes(n));
+    const k = routes.findIndex((r) => r.lords.includes(n));
     if (k >= 0) {
-      const r = ROUTE.get(picks[k]);
+      const r = routes[k];
       const why = r.lordWhy?.[n];
-      return { name: n, s: 10 - k * 2 - r.lords.indexOf(n) * 0.5, route: r.id, why: `${ban === '未知' ? '' : `禁${ban}时`}推荐「${r.name}」${why ? `（${why}）` : ''}。${avgText}` };
+      const combination = bestRouteCombination(r, n, PUBLIC_SOURCES);
+      const meta = PUBLIC_SOURCES.meta.whatsYour;
+      const statsText = combination
+        ? `whatsYour.fun ${meta.snapshotDate} 快照中，「${n} × ${combination.lineup}」同体系组合平均第 ${combination.avg.toFixed(2)} 名（${meta.mode} · ${meta.segment}）。`
+        : '当前公开榜单没有匹配到同体系组合。';
+      return { name: n, s: routes.length - k - r.lords.indexOf(n) / r.lords.length, route: r.id, why: `${ban === '未知' ? '' : `禁${ban}时`}推荐「${r.name}」${why ? `（${why}）` : ''}。${statsText}` };
     }
-    const own = (FACTS.lords[n]?.routes || []).filter((id) => playable(id, state.ban));
-    if (own.length) return { name: n, s: 0.5 + strength, route: own[0], why: `走「${ROUTE.get(own[0]).name}」。${avgText}` };
-    const trap = TRAPS.find((t) => t.lord === n);
-    return { name: n, s: strength - 1, why: (trap ? `别打${trap.name}：${trap.fix}` : '没有推荐路线。') + avgText };
+    return { name: n, s: -1, why: '当前路线库没有适配本局禁用的推荐路线。' };
   }).sort((a, b) => b.s - a.s);
   state.advice = ranked;
   state.headline = ranked[0] ? `选${ranked[0].name}` : '选棋手';
