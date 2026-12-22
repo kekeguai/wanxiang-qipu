@@ -216,7 +216,7 @@ function publicLineupActionsHTML(row) {
   });
   const copyButton = actions.code
     ? `<button class="btn sm" type="button" data-copy="${esc(actions.code)}"${actions.retired ? ' data-retired title="含已下架牌，可能无法导入"' : ''}>${actions.retired ? '复制旧阵容码' : '复制阵容码'}</button>`
-    : '<button class="btn sm" type="button" disabled>暂无阵容码</button>';
+    : '<button class="btn sm" type="button" disabled title="未找到英雄名单完全一致且棋手兼容的可复制阵容码">暂未匹配阵容码</button>';
   const guideButton = actions.guideUrl
     ? `<a class="btn sm" href="${esc(actions.guideUrl)}"${actions.route ? ` data-r="${esc(actions.route.id)}"` : ' target="_blank" rel="noreferrer"'}>怎么打</a>`
     : '<button class="btn sm" type="button" disabled>暂无打法</button>';
@@ -287,12 +287,14 @@ function answerHTML(ban) {
   const row = bestRouteCombination(r, p.lord, PUBLIC_SOURCES);
   const alt = r.lords.filter((l) => l !== p.lord);
   const note = BANS[ban]?.note;
+  const reason = r.lordWhy?.[p.lord];
+  const priority = p.have && owned().length ? '按本局禁用选路线，优先使用你拥有的适配棋手' : '按本局禁用对应的攻略顺序推荐';
   return `
     <div class="for"><img src="${esc(lordIcon(p.lord))}" alt="">用 <b>${esc(p.lord)}</b> 打${p.have ? '' : '<span class="chip bad">你没有这个棋手</span>'}</div>
     <h2 class="d">${esc(r.name)}</h2>
     <p class="idea">${esc(r.idea)}</p>
     ${combinationStats(row)}
-    <p class="share">${publicScope()}。开局候选按攻略的禁用与棋手适配规则排列，组合表现供同体系参考。</p>
+    <p class="share">${priority}。${reason ? `选用${esc(p.lord)}，${esc(reason)}。` : ''}组合成绩供参考，范围为${publicScope()}。</p>
     <div class="acts">
       <a class="btn go" href="/play/${esc(r.id)}?lord=${esc(encodeURIComponent(p.lord))}">${I.play}开始对局</a>
       <a class="btn" href="/r/${esc(r.id)}">怎么打</a>
@@ -346,6 +348,7 @@ async function showAnswer(ban, o = {}) {
   if (!RM && !o.quiet) {
     $$('#ans > *').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 60 + i * 45, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
   }
+  if (!o.quiet && innerWidth < 900) ans.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
   const p = picksFor(ban)[0];
   const stage = $('#stage');
   stage.classList.add('answered');
@@ -370,7 +373,6 @@ async function showAnswer(ban, o = {}) {
     const still = $('.still', stage);
     if (still) still.src = L[p.lord].img;
   }
-  if (!o.quiet && innerWidth < 900) stage.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
 }
 
 // ---------- 页面：路线列表 ----------
@@ -464,7 +466,8 @@ function routePage(id) {
   const r = R[id];
   if (!r) return notFound();
   const f = F[id];
-  const row = bestRouteCombination(r, lordFor(r).lord, PUBLIC_SOURCES);
+  const selectedLord = lordFor(r).lord;
+  const row = bestRouteCombination(r, selectedLord, PUBLIC_SOURCES);
   const s = f.stat;
   const tiers = r.board.map((b) => BY[b.h]).filter(Boolean);
   const top = Math.max(...tiers.map((c) => c.tier));
@@ -474,7 +477,9 @@ function routePage(id) {
   const contSub = (!cont ? '' : cont.level === 1 ? '单张就能用，被抢一张影响不大' : cont.level === 3 ? '同局有人一起打，名次明显变差' : '同局有人一起打，会差一些') + (f.pick != null ? `；${Math.round(f.pick)}% 的对局里有人打` : '');
   const lordsHTML = r.lords.map((name) => {
     const stats = bestRouteCombination(r, name, PUBLIC_SOURCES);
-    return `<button class="lordpill" data-lord="${esc(name)}" type="button" title="${esc(r.lordWhy?.[name] || '')}"><img src="${esc(lordIcon(name))}" alt=""><b>${esc(name)}</b><small>${stats ? `同体系 ${stats.avg.toFixed(2)}` : '公开组合待匹配'}</small></button>`;
+    const selected = name === selectedLord;
+    const description = selected ? '当前开始对局使用的棋手' : '点击查看棋手资料';
+    return `<button class="lordpill${selected ? ' current' : ''}" data-lord="${esc(name)}" type="button" aria-label="${esc(name)}，${description}" title="${esc(r.lordWhy?.[name] || '')}"><img src="${esc(lordIcon(name))}" alt=""><b>${esc(name)}</b><small>${selected ? '当前使用' : '查看资料'} · ${stats ? `同体系 ${stats.avg.toFixed(2)}` : '公开组合待匹配'}</small></button>`;
   }).join('');
   const stageHTML = STAGES.map((st) => stageCard(r, st)).join('');
   return `
@@ -488,7 +493,7 @@ function routePage(id) {
       ${combinationStats(row)}
       <p class="share">${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。以上成绩只表示已公开的同体系组合。</p>
       <div class="acts">
-        <a class="btn go" href="/play/${esc(id)}?lord=${esc(encodeURIComponent(lordFor(r).lord))}">${I.play}开始对局</a>
+        <a class="btn go" href="/play/${esc(id)}?lord=${esc(encodeURIComponent(selectedLord))}">${I.play}开始对局</a>
         ${f.code ? `<button class="btn" data-code="${id}">${I.copy}阵容码</button>` : ''}
         <a class="btn" href="#plan">每个阶段买什么</a>
       </div>
@@ -972,13 +977,16 @@ function cpRank() {
       <div class="cprst"><span>吃鸡<b>${cpPct(r.st.f)}</b></span><span>前三<b>${cpPct(r.st.t)}</b></span><span class="cprg">${r.st.n.toLocaleString()} 局</span></div>
       <div class="cpra">${rt ? `<a class="btn sm" href="/r/${esc(rt.id)}" data-r="${esc(rt.id)}">查看打法</a>` : `<span class="src">${archivedComp(r) ? '历史阵容 · 含下架牌' : '暂无对应打法'}</span>`}</div>
     </li>`;
-  }).join('')}<li class="comp-rank-empty" data-comp-rank-empty hidden>当前筛选没有符合条件的历史前十阵容。</li></ol>
+  }).join('')}</ol>
   </div>`;
 }
 
 function cpSearchControls() {
   const records = [...PUBLIC_SOURCES.wxqWiki.lineups, ...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])];
-  const masters = [...new Set(records.flatMap((r) => r.lords || []))].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+  const masters = [...new Set([
+    ...records.flatMap((r) => r.lords || []),
+    ...PUBLIC_SOURCES.whatsYour.combinations.map((combination) => combination.lord),
+  ])].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
   return `<section class="wrap sec comp-search" aria-label="阵容筛选">
     <div class="comp-search-controls">
       <div class="comp-search-field"><label for="comp-search">搜索阵容名、英雄或棋手</label><input id="comp-search" type="search" placeholder="输入阵容名、英雄或棋手" autocomplete="off" aria-describedby="comp-search-status comp-search-empty"></div>
@@ -1011,12 +1019,21 @@ function compsFill() {
   const visibleS2 = s2.filter((el) => !el.hidden).length;
   const visibleHistory = historical.filter((el) => !el.hidden).length;
   const visibleTopTen = topTen.filter((el) => !el.hidden).length;
+  const sections = [
+    ['#public-popular', visibleCurrent],
+    ['#wiki-lineups', visibleWiki],
+    ['#s2-comps', visibleS2],
+    ['#historical-comps', visibleHistory + visibleTopTen],
+    ['#historical-comps .cprank', visibleTopTen],
+  ];
+  for (const [selector, count] of sections) {
+    const section = $(selector);
+    if (section) section.hidden = count === 0;
+  }
   const status = $('#comp-search-status');
-  if (status) status.textContent = `公开榜 ${visibleCurrent} / ${current.length} 套 · 知识库 ${visibleWiki} / ${wiki.length} 套 · 历史 S2 ${visibleS2} / ${s2.length} 套 · 历史 ${visibleHistory} / ${historical.length} 套`;
+  if (status) status.textContent = `公开榜 ${visibleCurrent} / ${current.length} 套 · 知识库 ${visibleWiki} / ${wiki.length} 套 · 历史 S2 ${visibleS2} / ${s2.length} 套 · 历史前十 ${visibleTopTen} / ${topTen.length} 套 · 历史 ${visibleHistory} / ${historical.length} 套`;
   const empty = $('#comp-search-empty');
-  if (empty) empty.hidden = visibleCurrent + visibleWiki + visibleS2 + visibleHistory !== 0;
-  const rankEmpty = $('[data-comp-rank-empty]');
-  if (rankEmpty) rankEmpty.hidden = visibleTopTen !== 0;
+  if (empty) empty.hidden = visibleCurrent + visibleWiki + visibleS2 + visibleHistory + visibleTopTen !== 0;
 }
 
 function cpCurrentSeason() {
