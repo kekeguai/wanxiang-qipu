@@ -207,7 +207,7 @@ const currentVersion = typeof currentSeasonMeta?.version === 'string' && /^v\d+$
   ? currentSeasonMeta.version
   : '';
 const expectedBrand = currentVersion ? `${currentSeason || '当前'} ${currentVersion} 数据版` : '数据版';
-const footerPages = ['index.html', ...PAGES.map((x) => x.path.slice(1) + '/index.html'), ...ROUTES.flatMap((r) => ['r/' + r.id + '/index.html', 'play/' + r.id + '/index.html'])];
+const footerPages = ['index.html', '404.html', ...PAGES.map((x) => x.path.slice(1) + '/index.html'), ...ROUTES.flatMap((r) => ['r/' + r.id + '/index.html', 'play/' + r.id + '/index.html'])];
 for (const rel of footerPages) {
   const t = readFileSync(path.join(D, rel), 'utf8');
   ok(t.includes(expectedFooter), `${rel} 页脚日期不等于数据日期`);
