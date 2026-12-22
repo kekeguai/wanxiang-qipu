@@ -29,6 +29,12 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(statsDate) || !cardsDate) {
   process.exit(1);
 }
 const updateText = `更新于 统计 ${statsDate} · 卡池 ${cardsDate}`;
+const currentSeasonMeta = comps.currentSeason?.meta;
+const currentSeason = typeof currentSeasonMeta?.season === 'string' ? currentSeasonMeta.season.trim() : '';
+const currentVersion = typeof currentSeasonMeta?.version === 'string' && /^v\d+$/.test(currentSeasonMeta.version)
+  ? currentSeasonMeta.version
+  : '';
+const brandLabel = currentVersion ? `${currentSeason || '当前'} ${currentVersion} 数据版` : '数据版';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -39,6 +45,13 @@ if (!footerDate.test(template)) {
   process.exit(1);
 }
 template = template.replace(footerDate, updateText);
+
+const brand = /(<a class="brand" href="\/">万象棋谱<small>)[^<]*(<\/small><\/a>)/;
+if (!brand.test(template)) {
+  console.error('index.html 缺少品牌版本副标题');
+  process.exit(1);
+}
+template = template.replace(brand, `$1${brandLabel}$2`);
 writeFileSync(path.join(DIST, 'index.html'), template, 'utf8');
 
 // 模板里必须是首页自指的 canonical，否则说明有人在 index.html 里写错了。

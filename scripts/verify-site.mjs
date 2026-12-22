@@ -201,11 +201,19 @@ const statsDate = String(comps.currentSeason?.meta?.statsFetchedAt || comps.meta
 const cardSnapshot = String(cards.meta?.snapshot || '');
 const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
 const expectedFooter = `更新于 统计 ${statsDate} · 卡池 ${cardsDate}`;
+const currentSeasonMeta = comps.currentSeason?.meta;
+const currentSeason = typeof currentSeasonMeta?.season === 'string' ? currentSeasonMeta.season.trim() : '';
+const currentVersion = typeof currentSeasonMeta?.version === 'string' && /^v\d+$/.test(currentSeasonMeta.version)
+  ? currentSeasonMeta.version
+  : '';
+const expectedBrand = currentVersion ? `${currentSeason || '当前'} ${currentVersion} 数据版` : '数据版';
 const footerPages = ['index.html', ...PAGES.map((x) => x.path.slice(1) + '/index.html'), ...ROUTES.flatMap((r) => ['r/' + r.id + '/index.html', 'play/' + r.id + '/index.html'])];
 for (const rel of footerPages) {
   const t = readFileSync(path.join(D, rel), 'utf8');
   ok(t.includes(expectedFooter), `${rel} 页脚日期不等于数据日期`);
   ok(!/更新于 2026-11-19/.test(t), `${rel} 仍含旧页脚日期`);
+  const brand = (t.match(/<a class="brand" href="\/">万象棋谱<small>([^<]*)<\/small><\/a>/) || [])[1] ?? null;
+  ok(brand === expectedBrand, `${rel} 品牌版本应为 ${expectedBrand}，实际 ${brand ?? '缺失'}`);
 }
 
 const seoPages = [
