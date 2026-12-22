@@ -6,7 +6,7 @@ import { ICONS } from './data/icons.js';
 import { Glass, composeAnswer, composeParade } from './glass.js';
 import { SITE, SEO, routeSeo, playSeo } from './data/seo.js';
 import { PUBLIC_SOURCES } from './data/public-sources.js';
-import { routeCombinations, routeWikiLineups, bestRouteCombination, publicLineupActions } from './data/public-matches.js';
+import { routeCombinations, routeWikiLineups, bestRouteCombination, publicLineupActions, publicLineupStats } from './data/public-matches.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -223,6 +223,30 @@ function publicLineupActionsHTML(row) {
   return `<div class="lineup-actions">${copyButton}${guideButton}</div>`;
 }
 
+function publicLineupStatsHTML(row) {
+  const snapshots = publicLineupStats(row, {
+    historyRecords: COMPS.records || [],
+    s2Records: COMPS.currentSeason?.records || [],
+  });
+  const labels = [
+    { key: 's2', label: 'S2 阵容组', meta: COMPS.currentSeason?.meta },
+    { key: 'history', label: '历史阵容组', meta: COMPS.meta },
+  ];
+  const rows = labels.flatMap(({ key, label, meta }) => {
+    const stats = snapshots[key];
+    if (!stats) return [];
+    const date = String(meta?.statsFetchedAt || '').slice(0, 10);
+    const scope = meta?.statsScope === 'allPlayers' ? '全服' : '统计范围待核对';
+    const windowLabel = meta?.windowDays ? ` · 近 ${esc(meta.windowDays)} 天` : '';
+    const versionLabel = meta?.version ? ` · ${esc(meta.version)}` : '';
+    return [`<div class="lineup-history-row" data-lineup-stats="${key}" data-stats-date="${esc(date)}">
+      <span class="lineup-history-label">${label}${versionLabel} · ${scope}${windowLabel} · ${esc(date)} 快照</span>
+      <div class="rs2stats"><span>场次 <b data-stat="games">${stats.games.toLocaleString()}</b></span><span>平均名次 <b data-stat="average">${stats.average.toFixed(2)}</b></span>${stats.win == null ? '' : `<span>吃鸡 <b data-stat="win">${cpPct(stats.win)}</b></span>`}${stats.top3 == null ? '' : `<span>前三 <b data-stat="top3">${cpPct(stats.top3)}</b></span>`}</div>
+    </div>`];
+  });
+  return rows.length ? `<div class="lineup-history" aria-label="同英雄阵容组的历史对局统计">${rows.join('')}</div>` : '';
+}
+
 function publicLineupsSection(revealOnScroll = false, limit = 10) {
   const rows = PUBLIC_SOURCES.whatsYour.lineups.slice(0, limit).map((row) => ({
     ...row,
@@ -236,6 +260,7 @@ function publicLineupsSection(revealOnScroll = false, limit = 10) {
       <div class="rs2name"><b class="d">${esc(row.name)}</b><span>${esc(row.heroes.length ? row.heroes.join('、') : row.faction)}</span></div>
       <div class="rs2stats"><span>份额 <b>${publicPct(row.sharePct)}</b></span><span>登顶 <b>${publicPct(row.firstPct)}</b></span><span>前三 <b>${publicPct(row.top3Pct)}</b></span></div>
       ${publicLineupActionsHTML(row)}
+      ${publicLineupStatsHTML(row)}
     </article>`).join('')}</div>
   </section>`;
 }
@@ -248,6 +273,7 @@ function wikiLineupsSection(rows = PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10), 
       <div class="rs2name"><b>${esc(row.name)}</b><span>${row.lords.map(esc).join('、')} · ${row.heroes.map(esc).join('、')}</span></div>
       <div class="rs2stats"><span>社区使用 <b>${wan(row.uses)}</b></span><span>玩家评分 <b>${row.score == null ? '待评分' : row.score.toFixed(1)}</b></span><span>赞 <b>${row.likes?.toLocaleString() ?? '—'}</b></span></div>
       ${publicLineupActionsHTML(row)}
+      ${publicLineupStatsHTML(row)}
     </article>`).join('')}</div>` : '<p class="small">当前采集的社区条目中，暂无同时匹配主核、阵容成员与棋手的条目。</p>'}
   </section>`;
 }
@@ -430,6 +456,7 @@ function routePublicContext(route) {
       <div class=\"rs2name\"><b>${esc(row.lord)} × ${esc(row.lineup)}</b><span>${row.heroes.map(esc).join('、')}</span></div>
       <div class=\"rs2stats\"><span>平均第 <b>${row.avg.toFixed(2)}</b> 名</span><span>份额 <b>${publicPct(row.sharePct)}</b></span><span>登顶 <b>${publicPct(row.firstPct)}</b></span><span>前三 <b>${publicPct(row.top3Pct)}</b></span></div>
       ${publicLineupActionsHTML({ name: row.lineup, heroes: row.heroes, lords: [row.lord], url: row.lineupUrl })}
+      ${publicLineupStatsHTML({ name: row.lineup, heroes: row.heroes, lords: [row.lord] })}
     </article>`).join('')}</div>` : '<p class=\"small public-missing\">当前公开榜单暂无满足匹配条件的组合。</p>'}
   </section>${wikiLineupsSection(wikiRows, true)}`;
 }
@@ -1054,6 +1081,7 @@ function openNote() {
       <dt>历史搭档参考</dt><dd>旧快照中同一个主核的对局，比较有这张牌和没有这张牌的结果，扣除了这张牌在所有对局里的平均表现。</dd>
       <dt>历史撞车参考</dt><dd>旧快照中同局多一个对手也打这个主核时的名次变化，扣除了对手阵容本身强弱的影响。</dd>
       <dt>社区使用量 · 评分 · 点赞</dt><dd>使用量按页面万次显示值记录，评分与点赞也不代表对局胜率。当前页面只包含部分阵容卡片。</dd>
+      <dt>阵容组历史对局</dt><dd>英雄完整名单一致、棋手适配时，附上同一阵容组的历史统计。阵容组成绩覆盖该组全部棋手，多个阵容码共享的统计只展示一次。不同日期的快照分别显示。</dd>
     </dl>
     <h3>没有数据的部分</h3>
     <p>站位、拍卖出价上限、每个阶段买哪些牌，来自卡面机制和社区打法。</p>

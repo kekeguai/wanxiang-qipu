@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { routeCombinations, bestRouteCombination, routeWikiLineups, publicLineupActions } from '../../site/dist/data/public-matches.js';
+import { routeCombinations, bestRouteCombination, routeWikiLineups, publicLineupActions, publicLineupStats } from '../../site/dist/data/public-matches.js';
 import { PUBLIC_SOURCES } from '../../site/dist/data/public-sources.js';
 import { ROUTES } from '../../site/dist/data/plan.js';
 
@@ -166,4 +166,76 @@ test('public actions retain the HTTPS guide for empty rosters and reject invalid
   for (const url of ['http://wxqwiki.com/lineup/1', 'javascript:alert(1)', '/relative-guide', '']) {
     assert.equal(publicLineupActions({ ...publicLineup, url }).guideUrl, null);
   }
+});
+
+const statsRecord = { ...record, rosterKey: 'fixture-roster', st: { n: 200, m: 3.25, f: 0.2, t: 0.55, a: 0.01, v: 2 } };
+const snapshotStats = { games: 200, average: 3.25, win: 0.2, top3: 0.55 };
+
+test('public stats join complete hero sets and compatible lords while preserving each snapshot', () => {
+  const s2Record = { ...statsRecord, st: { n: 80, m: 2.75, f: 0.25, t: 0.65 } };
+  const result = publicLineupStats({ ...publicLineup, heroes: [...heroes].reverse() }, {
+    historyRecords: [statsRecord], s2Records: [s2Record],
+  });
+  assert.deepEqual(result, { history: snapshotStats, s2: { games: 80, average: 2.75, win: 0.25, top3: 0.65 } });
+  assert.equal(statsRecord.st.n, 200);
+  for (const lords of [[], undefined]) {
+    assert.deepEqual(publicLineupStats({ ...publicLineup, lords }, { historyRecords: [statsRecord] }).history, snapshotStats);
+  }
+});
+
+test('public stats collapse repeated roster records without adding their games or averaging again', () => {
+  const duplicate = { ...statsRecord, code: '23456789012345678', st: { v: 2, t: 0.55, f: 0.2, m: 3.25, n: 200, a: 0.01 } };
+  assert.deepEqual(publicLineupStats(publicLineup, { historyRecords: [statsRecord, duplicate, statsRecord] }), {
+    history: snapshotStats, s2: null,
+  });
+});
+
+test('public stats never join names, codes, URLs, partial rosters or incompatible lords', () => {
+  for (const entry of [
+    { ...publicLineup, lords: ['其他棋手'] },
+    { ...publicLineup, heroes: [...heroes.slice(0, -1), '其他英雄'] },
+    { ...publicLineup, heroes: heroes.slice(0, -1) },
+    { ...publicLineup, heroes: [] },
+    { ...publicLineup, heroes: undefined },
+  ]) {
+    assert.deepEqual(publicLineupStats({ ...entry, name: statsRecord.name, key: statsRecord.code, url: `https://wxqwiki.com/lineup/${statsRecord.code}` }, {
+      historyRecords: [statsRecord], s2Records: [statsRecord],
+    }), { history: null, s2: null });
+  }
+  assert.deepEqual(publicLineupStats(publicLineup), { history: null, s2: null });
+  assert.deepEqual(publicLineupStats(publicLineup, { historyRecords: [record, { ...record, st: null }] }), { history: null, s2: null });
+});
+
+test('public stats reject conflicting rows within a roster and ambiguous roster keys', () => {
+  for (const conflicting of [
+    { ...statsRecord, st: { ...statsRecord.st, n: 201 } },
+    { ...statsRecord, st: { ...statsRecord.st, m: 3.26 } },
+    { ...statsRecord, st: { ...statsRecord.st, v: 3 } },
+    { ...statsRecord, st: { n: 200, m: 3.25, f: 0.2, t: 0.55 } },
+    { ...statsRecord, rosterKey: 'different-roster' },
+  ]) {
+    assert.deepEqual(publicLineupStats(publicLineup, { historyRecords: [statsRecord, conflicting] }), { history: null, s2: null });
+  }
+});
+
+test('public stats require finite games and average and retain missing rates as null', () => {
+  for (const st of [
+    { ...statsRecord.st, n: NaN },
+    { ...statsRecord.st, n: Infinity },
+    { ...statsRecord.st, n: '200' },
+    { ...statsRecord.st, m: undefined },
+    { ...statsRecord.st, m: Infinity },
+  ]) {
+    assert.equal(publicLineupStats(publicLineup, { historyRecords: [{ ...statsRecord, st }] }).history, null);
+    assert.equal(publicLineupStats(publicLineup, { historyRecords: [statsRecord, { ...statsRecord, st }] }).history, null);
+  }
+  assert.deepEqual(publicLineupStats(publicLineup, { historyRecords: [{ ...statsRecord, st: { n: 200, m: 3.25 } }] }).history, {
+    games: 200, average: 3.25, win: null, top3: null,
+  });
+  assert.deepEqual(publicLineupStats(publicLineup, { historyRecords: [{ ...statsRecord, st: { n: 0, m: 0, f: 0, t: 0 } }] }).history, {
+    games: 0, average: 0, win: 0, top3: 0,
+  });
+  assert.deepEqual(publicLineupStats(publicLineup, { historyRecords: [{ ...statsRecord, st: { n: 200, m: 3.25, f: NaN, t: Infinity } }] }).history, {
+    games: 200, average: 3.25, win: null, top3: null,
+  });
 });
