@@ -54,6 +54,11 @@ function cardsDiff() {
 // facts.js：只忽略生成日期，其余路线、棋手与数据变更仍需开 PR。
 function factsDiff() {
   if (!existsSync(path.join(ROOT, FACTS))) fail(`${FACTS} 没有生成`);
+  const validDate = (value) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00.000Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
   const parseFacts = (source) => {
     const match = source.match(/^\/\/ 生成：scripts\/build_facts\.mjs（勿手改）\r?\nexport const FACTS = (\{.*\});\r?\n?$/s);
     if (!match) fail(`${FACTS} 不是可识别的生成文件`);
@@ -61,6 +66,7 @@ function factsDiff() {
   };
   const a = parseFacts(head(FACTS));
   const b = parseFacts(read(FACTS));
+  if (!validDate(a.built) || !validDate(b.built)) fail(`${FACTS} 缺少有效 built 日期`);
   delete a.built;
   delete b.built;
   return JSON.stringify(a) === JSON.stringify(b) ? null : `${FACTS} 内容有变化（已忽略 built 日期）`;

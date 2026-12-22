@@ -93,6 +93,21 @@ test('check_real_diff ignores only daily card dates while preserving real card a
   assert.equal(factsChange.status, 2, factsChange.stderr || factsChange.stdout);
   assert.match(factsChange.stdout, /site\/dist\/data\/facts\.js/);
 
+  const currentBuilt = facts.built;
+  delete facts.built;
+  writeFacts();
+  const missingFactsDate = check(root);
+  assert.equal(missingFactsDate.status, 1, missingFactsDate.stderr || missingFactsDate.stdout);
+  assert.match(missingFactsDate.stderr, /缺少有效 built 日期/);
+
+  facts.built = '2026-02-31';
+  writeFacts();
+  const invalidFactsDate = check(root);
+  assert.equal(invalidFactsDate.status, 1, invalidFactsDate.stderr || invalidFactsDate.stdout);
+  assert.match(invalidFactsDate.stderr, /缺少有效 built 日期/);
+  facts.built = currentBuilt;
+  writeFacts();
+
   fs.appendFileSync(path.join(root, 'site/dist/data/facts.js'), 'export const ignoredByOldPattern = true;\n');
   const malformedFacts = check(root);
   assert.equal(malformedFacts.status, 1, malformedFacts.stderr || malformedFacts.stdout);
