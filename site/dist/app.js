@@ -348,7 +348,15 @@ async function showAnswer(ban, o = {}) {
   if (!RM && !o.quiet) {
     $$('#ans > *').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 60 + i * 45, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
   }
-  if (!o.quiet && innerWidth < 900) ans.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
+  if (!o.quiet && innerWidth < 900) {
+    ans.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
+  } else if (!o.quiet) {
+    const start = $('.acts .btn.go', ans);
+    if (start) {
+      const overflow = start.getBoundingClientRect().bottom - innerHeight + 24;
+      if (overflow > 0) window.scrollBy({ top: overflow, behavior: RM ? 'auto' : 'smooth' });
+    }
+  }
   const p = picksFor(ban)[0];
   const stage = $('#stage');
   stage.classList.add('answered');
