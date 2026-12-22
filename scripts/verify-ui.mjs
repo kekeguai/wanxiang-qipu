@@ -17,7 +17,7 @@ const cardsSorted = [...cardsLords].sort((a, b) => a.localeCompare(b, 'zh-Hans-C
 const { FACTS } = await import(pathToFileURL(path.join(DIST, 'data/facts.js')).href);
 const { ROUTES } = await import(pathToFileURL(path.join(DIST, 'data/plan.js')).href);
 const { PUBLIC_SOURCES } = await import(pathToFileURL(path.join(DIST, 'data/public-sources.js')).href);
-const { routeCombinations, bestRouteCombination, publicLineupActions } = await import(pathToFileURL(path.join(DIST, 'data/public-matches.js')).href);
+const { routeCombinations, bestRouteCombination, publicLineupActions, publicLineupStats } = await import(pathToFileURL(path.join(DIST, 'data/public-matches.js')).href);
 // 阵容榜的样本数/更新日期断言要和站点渲染同源，否则就是对着自己断言，永远绿（issue #21）。
 const compsData = JSON.parse(readFileSync(path.join(DIST, 'data/comps.json'), 'utf8'));
 const compsMeta = compsData.meta;
@@ -195,6 +195,54 @@ async function checkLineupActions(label, selector, expected) {
   const uncodeableIndex = expected.findIndex((lineup) => !publicLineupActions(lineup, { records: importableRecords, routes: ROUTES, retiredHeroes }).code);
   if (uncodeableIndex >= 0) check(`${label}：无可信码条目不会把短键或 URL 填进复制按钮`, actual[uncodeableIndex].code === null && actual[uncodeableIndex].missingCode);
 }
+async function checkLineupStats(label, selector, expected) {
+  const actual = await ev(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}), (row) =>
+    Array.from(row.querySelectorAll('.lineup-history-row'), (snapshot) => ({
+      key: snapshot.dataset.lineupStats,
+      date: snapshot.dataset.statsDate,
+      label: snapshot.querySelector('.lineup-history-label')?.textContent.trim(),
+      games: snapshot.querySelector('[data-stat=games]')?.textContent.trim(),
+      average: snapshot.querySelector('[data-stat=average]')?.textContent.trim(),
+      win: snapshot.querySelector('[data-stat=win]')?.textContent.trim() || null,
+      top3: snapshot.querySelector('[data-stat=top3]')?.textContent.trim() || null,
+    })))`);
+  const snapshots = expected.map((lineup) => publicLineupStats(lineup, { historyRecords: compsRecords, s2Records: compsData.currentSeason?.records || [] }));
+  const metadata = { history: compsMeta, s2: compsData.currentSeason?.meta };
+  check(`${label}：仅附加精确匹配的独立快照、日期与对局指标`, actual?.length === expected.length && actual.every((rows, i) => {
+    const keys = ['s2', 'history'].filter((key) => snapshots[i][key]);
+    return rows.length === keys.length && rows.every((row, j) => {
+      const key = keys[j];
+      const stats = snapshots[i][key];
+      const meta = metadata[key];
+      const date = String(meta?.statsFetchedAt || '').slice(0, 10);
+      return row.key === key && row.date === date && row.label.includes(date) && row.label.includes(key === 's2' ? 'S2 阵容组' : '历史阵容组') &&
+        (meta?.statsScope !== 'allPlayers' || row.label.includes('全服')) &&
+        (!meta?.version || row.label.includes(meta.version)) &&
+        (meta?.windowDays ? row.label.includes(`近 ${meta.windowDays} 天`) : !/近 \d+ 天/.test(row.label)) &&
+        row.games === stats.games.toLocaleString() && row.average === stats.average.toFixed(2) &&
+        row.win === (stats.win == null ? null : cpPct(stats.win)) && row.top3 === (stats.top3 == null ? null : cpPct(stats.top3));
+    });
+  }));
+  const bothIndex = snapshots.findIndex((snapshot) => snapshot.history && snapshot.s2);
+  if (bothIndex >= 0) check(`${label}：同一卡片的 S2 与旧历史快照同时保留各自日期`, actual[bothIndex]?.length === 2 &&
+    actual[bothIndex].find((row) => row.key === 'history')?.date === String(compsMeta.statsFetchedAt).slice(0, 10) &&
+    actual[bothIndex].find((row) => row.key === 's2')?.date === s2StatsDate);
+  const duplicateIndex = expected.findIndex((lineup, index) => {
+    if (!snapshots[index].history) return false;
+    const heroes = new Set(lineup.heroes);
+    const records = compsRecords.filter((record) => record.st && heroes.size > 0 &&
+      new Set(record.heroes).size === heroes.size && record.heroes.every((hero) => heroes.has(hero)) &&
+      (!lineup.lords?.length || !record.lords?.length || lineup.lords.some((lord) => record.lords.includes(lord))));
+    return records.length > 1 && records.every((record) => record.rosterKey === records[0].rosterKey && record.st.n === records[0].st.n) && records[0].st.n > 0;
+  });
+  if (duplicateIndex >= 0) {
+    const heroes = new Set(expected[duplicateIndex].heroes);
+    const record = compsRecords.find((item) => item.st && new Set(item.heroes).size === heroes.size && item.heroes.every((hero) => heroes.has(hero)) &&
+      (!expected[duplicateIndex].lords?.length || !item.lords?.length || expected[duplicateIndex].lords.some((lord) => item.lords.includes(lord))));
+    const rows = actual[duplicateIndex]?.filter((row) => row.key === 'history') || [];
+    check(`${label}：同一阵容多个码只展示一次原始场次`, rows.length === 1 && rows[0].games === record.st.n.toLocaleString(), JSON.stringify({ originalGames: record.st.n, shown: rows[0]?.games }));
+  }
+}
 async function clickAndCheckPublicCopy(label, selector, expected) {
   const index = expected.findIndex((lineup) => publicLineupActions(lineup, { records: importableRecords, routes: ROUTES, retiredHeroes }).code);
   if (index < 0) return check(`${label}：没有可验证的真实阵容码`, false);
@@ -233,9 +281,11 @@ async function checkPublicSources(page) {
     }) && !section.textContent.includes('局</span>');
   })()`));
   await checkLineupActions(`${page}公开榜`, '#public-popular .public-lineup', publicLineupExpected);
+  await checkLineupStats(`${page}公开榜`, '#public-popular .public-lineup', publicLineupExpected);
   if (page === '开局') {
     check('开局：社区榜单显示社区使用量和评价', await ev(`(() => { const s = document.querySelector('#wiki-lineups'); return s?.querySelector('h2')?.textContent === '社区阵容榜' && s.querySelectorAll('.wiki-lineup').length === 10 && s.textContent.includes('玩家评分') && s.textContent.includes('社区使用') && !s.textContent.includes('胜率'); })()`));
     await checkLineupActions('开局社区榜', '#wiki-lineups .wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10));
+    await checkLineupStats('开局社区榜', '#wiki-lineups .wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10));
     await clickAndCheckPublicCopy('开局公开榜', '#public-popular .public-lineup', publicLineupExpected);
     await clickAndCheckPublicCopy('开局社区榜', '#wiki-lineups .wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10));
   }
@@ -421,11 +471,14 @@ const visiblePublicCounts = () => ev("(() => ({ current: [...document.querySelec
 check('阵容：公开榜和知识库全量可见', JSON.stringify(await visiblePublicCounts()) === JSON.stringify({ current: publicLineupRecords.length, wiki: wikiLineupRecords.length }));
 await checkLineupActions('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
 await checkLineupActions('阵容页社区榜', '#wiki-lineups .wiki-lineup', wikiLineupRecords);
+await checkLineupStats('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
+await checkLineupStats('阵容页社区榜', '#wiki-lineups .wiki-lineup', wikiLineupRecords);
 await clickAndCheckLocalGuide('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
 await clickAndCheckLocalGuide('阵容页社区榜', '#wiki-lineups .wiki-lineup', wikiLineupRecords);
 check('阵容页：数据说明打开后不显示来源品牌', await ev(`document.querySelector('[data-note]').click(); true`));
 await sleep(250);
 check('阵容页：数据说明保留指标解释且不显示来源品牌', (await ev(`document.querySelector('#panel').textContent.includes('平均名次')`)) && await noSourceLabels());
+check('阵容页：数据说明明确组统计覆盖全部棋手并按快照分别展示', await ev(`(() => { const text = document.querySelector('#panel').textContent; return text.includes('阵容组成绩覆盖该组全部棋手') && text.includes('多个阵容码共享的统计只展示一次') && text.includes('不同日期的快照分别显示'); })()`));
 await ev(`document.querySelector('#sheet').close()`);
 const publicTerm = publicLineupRecords.find((row) => row.name)?.name || '';
 const publicExpected = publicLineupRecords.filter((row) => compSearchMatch(row, publicTerm)).length;
