@@ -94,7 +94,7 @@ jobs:
       - name: 门禁：README 表格与数据一致
         run: node scripts/sync_readme.mjs --check
 
-      # snapshot / release 时间戳本来就会天天变，语义比对后没有真实数据变更就不提 PR。
+      # snapshot / facts built / release 时间戳和生成页脚日期会变，语义比对无真实数据变化就不提 PR。
       # 按退出码分流：0 = 没有变更，2 = 有真实变更；其他（含脚本出错的 1）直接失败，不能当成有变更。
       - name: 检查是否有真实数据变更
         id: diff

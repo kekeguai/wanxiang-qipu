@@ -1,11 +1,10 @@
 // 语义级变更检测：区分「官方卡池真的变了」和「只是日期戳变了」。
 //
-// cards.json 的 meta.snapshot 每天按抓取日期重写，release.json 的 release 是生成时间戳，
-// 两者一变，create-pull-request 就会天天开一个空 PR。这里把它们排除掉再比。
+// cards.json 的 meta.snapshot/meta.patch、facts.js 的 built 和 release.json 的 release 每日变化，
+// 生成页面页脚的卡池日期也会变。它们会制造空 PR，因此分别忽略时间字段，并比较其余语义内容。
 //
-// 另外 release.json 的 files 是 site/dist 每个文件的 SHA-256，cards.json 因为 snapshot 变，
-// 它的哈希也必然变，所以比对清单时把 data/cards.json 这一项一并去掉——
-// 如果 cards.json 除了 snapshot 真的还有别的改动，上面的 cards 比对已经会报出来。
+// 另外 release.json 的 files 是 site/dist 每个文件的 SHA-256，cards.json/facts.js 因为日期变，
+// 它们的哈希也必然变，所以比对清单时把两项一并去掉。其余字段的比较会报告真实内容变化。
 //
 // 退出码：0 = 没有真实数据变更；2 = 有真实变更；1 = 出错（生成物缺失、HEAD 里读不到原文件、
 // git 或 JSON 解析失败等），此时判断不了有没有变更，调用方必须当失败处理，不能当成有变更去开 PR。
@@ -17,8 +16,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CARDS = 'site/dist/data/cards.json';
+const FACTS = 'site/dist/data/facts.js';
 const REL = 'site/dist/release.json';
-const IGNORE = new Set([CARDS, REL]);
+const IGNORE = new Set([CARDS, FACTS, REL]);
 
 // Windows 上这个仓库可能属于别的用户（dubious ownership），只对本仓库路径放行，不写全局配置。
 const SAFE = ['-c', `safe.directory=${ROOT.replace(/\\/g, '/')}`];
@@ -37,7 +37,7 @@ function head(p) {
   return git('show', `HEAD:${p}`);
 }
 
-// cards.json：只忽略 meta.snapshot，其余逐字段比对
+// cards.json：只忽略 meta.snapshot 和由其生成的 meta.patch，其余逐字段比对
 function cardsDiff() {
   // 生成物不在说明前面的生成步骤出了问题，按出错处理，不当成「有变更」
   if (!existsSync(path.join(ROOT, CARDS))) fail(`${CARDS} 没有生成`);
@@ -48,10 +48,25 @@ function cardsDiff() {
   // patch 是 build_data.py 从 snapshot 日期推出来的（20261119 → 11/19），同样天天变。
   if (a.meta) delete a.meta.patch;
   if (b.meta) delete b.meta.patch;
-  return JSON.stringify(a) === JSON.stringify(b) ? null : `${CARDS} 内容有变化（已忽略 meta.snapshot）`;
+  return JSON.stringify(a) === JSON.stringify(b) ? null : `${CARDS} 内容有变化（已忽略 meta.snapshot/meta.patch）`;
 }
 
-// release.json：忽略 release 时间戳、cards.json 哈希和 HTML 哈希。HTML 文件在下面逐个比较正文，
+// facts.js：只忽略生成日期，其余路线、棋手与数据变更仍需开 PR。
+function factsDiff() {
+  if (!existsSync(path.join(ROOT, FACTS))) fail(`${FACTS} 没有生成`);
+  const parseFacts = (source) => {
+    const match = source.match(/^\/\/ 生成：scripts\/build_facts\.mjs（勿手改）\r?\nexport const FACTS = (\{.*\});\r?\n?$/s);
+    if (!match) fail(`${FACTS} 不是可识别的生成文件`);
+    return JSON.parse(match[1]);
+  };
+  const a = parseFacts(head(FACTS));
+  const b = parseFacts(read(FACTS));
+  delete a.built;
+  delete b.built;
+  return JSON.stringify(a) === JSON.stringify(b) ? null : `${FACTS} 内容有变化（已忽略 built 日期）`;
+}
+
+// release.json：忽略 release 时间戳、cards/facts 哈希和 HTML 哈希。HTML 文件在下面逐个比较正文，
 // 这样能保留真实 SEO 内容变化，同时排除只更新了页脚卡池日期的哈希差异。
 function releaseDiff() {
   if (!existsSync(path.join(ROOT, REL))) fail(`${REL} 没有生成`);
@@ -61,6 +76,8 @@ function releaseDiff() {
   delete b.release;
   if (a.files) delete a.files['data/cards.json'];
   if (b.files) delete b.files['data/cards.json'];
+  if (a.files) delete a.files['data/facts.js'];
+  if (b.files) delete b.files['data/facts.js'];
   for (const files of [a.files, b.files]) {
     if (!files) continue;
     for (const name of Object.keys(files)) if (/\.html$/.test(name)) delete files[name];
@@ -88,7 +105,7 @@ function otherChanges() {
   });
 }
 
-const reasons = [cardsDiff(), releaseDiff()].filter(Boolean);
+const reasons = [cardsDiff(), factsDiff(), releaseDiff()].filter(Boolean);
 const other = otherChanges();
 if (other.length) {
   const head10 = other.slice(0, 10).join(', ');
