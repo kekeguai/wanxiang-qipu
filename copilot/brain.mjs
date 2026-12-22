@@ -301,7 +301,7 @@ function adviseLord() {
       const combination = bestRouteCombination(r, n, PUBLIC_SOURCES);
       const meta = PUBLIC_SOURCES.meta.whatsYour;
       const statsText = combination
-        ? `whatsYour.fun ${meta.snapshotDate} 快照中，「${n} × ${combination.lineup}」同体系组合平均第 ${combination.avg.toFixed(2)} 名（${meta.mode} · ${meta.segment}）。`
+        ? `公开数据 ${meta.snapshotDate} 快照中，「${n} × ${combination.lineup}」同体系组合平均第 ${combination.avg.toFixed(2)} 名（${meta.mode} · ${meta.segment}）。`
         : '当前公开榜单没有匹配到同体系组合。';
       return { name: n, s: routes.length - k - r.lords.indexOf(n) / r.lords.length, route: r.id, why: `${ban === '未知' ? '' : `禁${ban}时`}推荐「${r.name}」${why ? `（${why}）` : ''}。${statsText}` };
     }

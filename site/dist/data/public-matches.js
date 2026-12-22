@@ -11,6 +11,54 @@ function factions(value) {
   return String(value || '').split('/').map((part) => part.trim()).filter(Boolean);
 }
 
+function compatibleLords(lords = [], otherLords = []) {
+  return !lords.length || !otherLords.length || lords.some((lord) => otherLords.includes(lord));
+}
+
+// records follow caller priority. retiredHeroes accepts a Set or an array of hero names.
+export function publicLineupActions(lineup, { records = [], routes = [], retiredHeroes = [] } = {}) {
+  const heroes = [...new Set(lineup.heroes || [])];
+  const roster = new Set(heroes);
+  const lords = lineup.lords || [];
+  const retiredRoster = retiredHeroes instanceof Set ? retiredHeroes : new Set(retiredHeroes);
+  const retired = heroes.some((hero) => retiredRoster.has(hero));
+  let sourceUrl = null;
+  let sourceId = null;
+  try {
+    const url = new URL(lineup.url);
+    if (url.protocol === 'https:') {
+      sourceUrl = lineup.url;
+      sourceId = url.pathname.split('/').filter(Boolean).at(-1);
+    }
+  } catch {}
+
+  const matches = heroes.length ? records.filter((record) => {
+    if (!/^\d+$/.test(String(record.code ?? '')) || !compatibleLords(lords, record.lords)) return false;
+    const recordRoster = new Set(record.heroes || []);
+    return recordRoster.size === roster.size && heroes.every((hero) => recordRoster.has(hero));
+  }) : [];
+  const record = matches.find((item) => String(item.code) === String(lineup.key) || String(item.code) === sourceId) || matches[0];
+
+  let route = null;
+  let similarity = 0;
+  if (!retired) {
+    for (const candidate of routes) {
+      if (!compatibleLords(lords, candidate.lords)) continue;
+      const score = routeSimilarity(candidate, heroes);
+      if (score !== null && score > similarity) {
+        route = candidate;
+        similarity = score;
+      }
+    }
+  }
+  return {
+    code: record ? String(record.code) : null,
+    retired,
+    route,
+    guideUrl: route ? `/r/${route.id}` : sourceUrl,
+  };
+}
+
 export function routeCombinations(route, sources) {
   const rows = [];
   const lineups = sources.whatsYour?.lineups || [];

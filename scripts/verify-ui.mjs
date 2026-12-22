@@ -17,11 +17,19 @@ const cardsSorted = [...cardsLords].sort((a, b) => a.localeCompare(b, 'zh-Hans-C
 const { FACTS } = await import(pathToFileURL(path.join(DIST, 'data/facts.js')).href);
 const { ROUTES } = await import(pathToFileURL(path.join(DIST, 'data/plan.js')).href);
 const { PUBLIC_SOURCES } = await import(pathToFileURL(path.join(DIST, 'data/public-sources.js')).href);
-const { routeCombinations, bestRouteCombination } = await import(pathToFileURL(path.join(DIST, 'data/public-matches.js')).href);
+const { routeCombinations, bestRouteCombination, publicLineupActions } = await import(pathToFileURL(path.join(DIST, 'data/public-matches.js')).href);
 // 阵容榜的样本数/更新日期断言要和站点渲染同源，否则就是对着自己断言，永远绿（issue #21）。
 const compsData = JSON.parse(readFileSync(path.join(DIST, 'data/comps.json'), 'utf8'));
 const compsMeta = compsData.meta;
 const compsRecords = compsData.records;
+const importableRecords = [...(compsData.currentSeason?.records || []), ...compsRecords];
+const retiredHeroes = Object.keys(compsMeta.retiredHeroes || {});
+const publicLineupRows = PUBLIC_SOURCES.whatsYour.lineups.map((row) => ({
+  ...row,
+  lords: [...new Set(PUBLIC_SOURCES.whatsYour.combinations
+    .filter((combination) => combination.lineup === row.name && combination.faction.split('/').every((faction) => row.faction.split('/').map((part) => part.trim()).includes(faction.trim())))
+    .map((combination) => combination.lord))],
+}));
 const legacyStatsDate = (() => {
   const hit = String(FACTS.source || '').match(/(?:^|\D)(\d{8})(?=\s*读取)/);
   return hit ? `${hit[1].slice(0, 4)}-${hit[1].slice(4, 6)}-${hit[1].slice(6, 8)}` : '';
@@ -152,9 +160,68 @@ check('阵容：百分比 1 写 100%', cpPct(1) === '100%', cpPct(1));
 check('阵容：百分比不足 1% 保留一位小数', cpPct(0.004) === '0.4%', cpPct(0.004));
 
 // 比对公开阵容榜实际展现字段，不给每条组合补造场次数。
-const publicLineupExpected = PUBLIC_SOURCES.whatsYour.lineups.slice(0, 10);
+const publicLineupExpected = publicLineupRows.slice(0, 10);
+const noSourceLabels = () => ev(`!['whatsyour.fun', '万象棋知识库', 'datawxq'].some(label => document.body.innerText.toLowerCase().includes(label))`);
+async function checkLineupActions(label, selector, expected) {
+  const actual = await ev(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}), (row) => {
+    const actions = row.querySelector('.lineup-actions');
+    const copy = actions?.querySelector('[data-copy]');
+    const guide = actions?.querySelector('a');
+    return {
+      code: copy?.dataset.copy || null,
+      retired: copy?.hasAttribute('data-retired') || false,
+      missingCode: !!actions?.querySelector('button[disabled]') && [...actions.querySelectorAll('button[disabled]')].some((button) => button.textContent.trim() === '暂无阵容码'),
+      guideUrl: guide?.getAttribute('href') || null,
+      routeId: guide?.dataset.r || null,
+      guideText: guide?.textContent.trim(),
+      external: guide?.target === '_blank' && guide.rel.split(' ').includes('noreferrer'),
+      missingGuide: [...(actions?.querySelectorAll('button[disabled]') || [])].some((button) => button.textContent.trim() === '暂无打法'),
+    };
+  })`);
+  check(`${label}：阵容码状态与打法入口匹配当前条目`, actual?.length === expected.length && actual.every((row, i) => {
+    const want = publicLineupActions(expected[i], { records: importableRecords, routes: ROUTES, retiredHeroes });
+    return row.code === want.code && (want.code ? row.retired === want.retired && !row.missingCode : row.missingCode) &&
+      row.guideUrl === want.guideUrl && row.routeId === (want.route?.id || null) &&
+      (want.guideUrl ? row.guideText === '怎么打' && (!!want.route || row.external) : row.missingGuide);
+  }));
+  check(`${label}：复制码来自英雄完整一致的真实记录，缺码条目禁用复制`, actual?.length === expected.length && actual.every((row, i) => {
+    if (!row.code) return row.missingCode;
+    const lineup = expected[i];
+    const roster = new Set(lineup.heroes);
+    return importableRecords.some((record) => String(record.code) === row.code &&
+      new Set(record.heroes).size === roster.size && record.heroes.every((hero) => roster.has(hero)) &&
+      (!lineup.lords.length || !record.lords?.length || lineup.lords.some((lord) => record.lords.includes(lord))));
+  }));
+  const uncodeableIndex = expected.findIndex((lineup) => !publicLineupActions(lineup, { records: importableRecords, routes: ROUTES, retiredHeroes }).code);
+  if (uncodeableIndex >= 0) check(`${label}：无可信码条目不会把短键或 URL 填进复制按钮`, actual[uncodeableIndex].code === null && actual[uncodeableIndex].missingCode);
+}
+async function clickAndCheckPublicCopy(label, selector, expected) {
+  const index = expected.findIndex((lineup) => publicLineupActions(lineup, { records: importableRecords, routes: ROUTES, retiredHeroes }).code);
+  if (index < 0) return check(`${label}：没有可验证的真实阵容码`, false);
+  const button = await ev(`document.querySelectorAll(${JSON.stringify(selector)})[${index}]?.querySelector('.lineup-actions [data-copy]')?.dataset.copy`);
+  const copied = await ev(`(async () => {
+    window.__copied = null;
+    try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (value) => { window.__copied = value; } } }); } catch {}
+    const button = document.querySelectorAll(${JSON.stringify(selector)})[${index}]?.querySelector('.lineup-actions [data-copy]');
+    button?.click();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return { value: window.__copied, text: button?.textContent.trim(), toast: document.querySelector('#toast')?.textContent };
+  })()`);
+  const want = publicLineupActions(expected[index], { records: importableRecords, routes: ROUTES, retiredHeroes }).code;
+  check(`${label}：点击复制写入已核验阵容码并提示完成`, button === want && copied?.value === want && copied.text === '已复制' && copied.toast?.includes('阵容码已复制'), JSON.stringify({ want, copied }));
+}
+async function clickAndCheckLocalGuide(label, selector, expected) {
+  const index = expected.findIndex((lineup) => publicLineupActions(lineup, { records: importableRecords, routes: ROUTES, retiredHeroes }).route);
+  if (index < 0) return check(`${label}：当前没有本地路线可点开`, true);
+  const route = publicLineupActions(expected[index], { records: importableRecords, routes: ROUTES, retiredHeroes }).route;
+  await ev(`document.querySelectorAll(${JSON.stringify(selector)})[${index}]?.querySelector('.lineup-actions [data-r]')?.click()`);
+  await sleep(600);
+  const pathNow = await ev('location.pathname');
+  check(`${label}：点击「怎么打」打开匹配的本地路线`, pathNow === `/r/${route.id}` && await ev(`!!document.querySelector('.rhero')`), pathNow);
+  await go('/comps', 700);
+}
 async function checkPublicSources(page) {
-  check(`${page}：whatsYour.fun 公开阵容榜字段、顺序与来源日期`, await ev(`(() => {
+  check(`${page}：公开阵容榜字段、顺序与快照日期`, await ev(`(() => {
     const expected = ${JSON.stringify(publicLineupExpected)};
     const section = document.querySelector('#public-popular');
     if (section?.querySelector('h2')?.textContent !== '公开阵容榜' || !section.querySelector('.hdr p').textContent.includes(${JSON.stringify(PUBLIC_SOURCES.meta.whatsYour.snapshotDate)})) return false;
@@ -162,10 +229,17 @@ async function checkPublicSources(page) {
     return rows.length === expected.length && rows.every((row, i) => {
       const want = expected[i];
       const values = [...row.querySelectorAll('.rs2stats b')].map((node) => node.textContent);
-      return row.dataset.lineup === want.name && values[0] === want.sharePct.toFixed(1) + '%' && values[1] === want.firstPct.toFixed(1) + '%' && values[2] === want.top3Pct.toFixed(1) + '%' && row.querySelector('a')?.href === want.url;
+      return row.dataset.lineup === want.name && values[0] === want.sharePct.toFixed(1) + '%' && values[1] === want.firstPct.toFixed(1) + '%' && values[2] === want.top3Pct.toFixed(1) + '%';
     }) && !section.textContent.includes('局</span>');
   })()`));
-  if (page === '开局') check('开局：知识库榜单只显示社区使用量和评价', await ev(`(() => { const s = document.querySelector('#wiki-lineups'); return !!s && s.querySelectorAll('.wiki-lineup').length === 10 && s.textContent.includes('玩家评分') && s.textContent.includes('社区使用') && !s.textContent.includes('胜率'); })()`));
+  await checkLineupActions(`${page}公开榜`, '#public-popular .public-lineup', publicLineupExpected);
+  if (page === '开局') {
+    check('开局：社区榜单显示社区使用量和评价', await ev(`(() => { const s = document.querySelector('#wiki-lineups'); return s?.querySelector('h2')?.textContent === '社区阵容榜' && s.querySelectorAll('.wiki-lineup').length === 10 && s.textContent.includes('玩家评分') && s.textContent.includes('社区使用') && !s.textContent.includes('胜率'); })()`));
+    await checkLineupActions('开局社区榜', '#wiki-lineups .wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10));
+    await clickAndCheckPublicCopy('开局公开榜', '#public-popular .public-lineup', publicLineupExpected);
+    await clickAndCheckPublicCopy('开局社区榜', '#wiki-lineups .wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10));
+  }
+  check(`${page}：界面保留数据日期并清理来源品牌`, await noSourceLabels());
 }
 
 // ---- 开局 ----
@@ -177,7 +251,7 @@ check('开局：禁三分 → 香香 · 大河开团射', (await txt('#ans .for 
 const openingRoute = ROUTES.find((route) => route.id === 'kaituan');
 const openingLord = await txt('#ans .for b');
 const openingKaituanStats = bestRouteCombination(openingRoute, openingLord, PUBLIC_SOURCES);
-check('开局：当前名次来自已匹配的棋手 × 阵容组合或明确待匹配', openingKaituanStats ? (await ev(`document.querySelector('#ans .src').textContent`)).includes('whatsYour.fun') && (await txt('#ans .rnum')) === openingKaituanStats.avg.toFixed(2) : (await ev(`document.querySelector('#ans').textContent.includes('公开榜单暂无匹配')`)));
+check('开局：当前名次来自已匹配的棋手 × 阵容组合或明确待匹配', openingKaituanStats ? (await txt('#ans .src')).includes(PUBLIC_SOURCES.meta.whatsYour.snapshotDate) && (await txt('#ans .rnum')) === openingKaituanStats.avg.toFixed(2) : (await ev(`document.querySelector('#ans').textContent.includes('公开榜单暂无匹配')`)));
 check('开局：未补造场次且标明巅峰赛窗口', !/\d[\d,]* 局/.test(await ev(`document.querySelector('#ans').textContent`)) && (await txt('#ans .share')).includes(PUBLIC_SOURCES.meta.whatsYour.startDate));
 check('开局：地址记住禁用（可分享）', decodeURIComponent(await ev('location.search')) === '?ban=三分之地');
 await ev(`document.querySelector('[data-ban="大河流域"]').click()`); await sleep(500);
@@ -345,6 +419,14 @@ const visibleCompCounts = () => ev("(() => ({ s2: [...document.querySelectorAll(
 check('阵容：有搜索和棋手筛选控件', await ev("!!document.querySelector('#comp-search') && !!document.querySelector('#comp-lord') && !!document.querySelector('[data-comp-clear]') && document.querySelector('#comp-search-status')?.getAttribute('aria-live') === 'polite'"));
 const visiblePublicCounts = () => ev("(() => ({ current: [...document.querySelectorAll('#public-popular .public-lineup')].filter(x => !x.hidden).length, wiki: [...document.querySelectorAll('#wiki-lineups .wiki-lineup')].filter(x => !x.hidden).length }))()");
 check('阵容：公开榜和知识库全量可见', JSON.stringify(await visiblePublicCounts()) === JSON.stringify({ current: publicLineupRecords.length, wiki: wikiLineupRecords.length }));
+await checkLineupActions('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
+await checkLineupActions('阵容页社区榜', '#wiki-lineups .wiki-lineup', wikiLineupRecords);
+await clickAndCheckLocalGuide('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
+await clickAndCheckLocalGuide('阵容页社区榜', '#wiki-lineups .wiki-lineup', wikiLineupRecords);
+check('阵容页：数据说明打开后不显示来源品牌', await ev(`document.querySelector('[data-note]').click(); true`));
+await sleep(250);
+check('阵容页：数据说明保留指标解释且不显示来源品牌', (await ev(`document.querySelector('#panel').textContent.includes('平均名次')`)) && await noSourceLabels());
+await ev(`document.querySelector('#sheet').close()`);
 const publicTerm = publicLineupRecords.find((row) => row.name)?.name || '';
 const publicExpected = publicLineupRecords.filter((row) => compSearchMatch(row, publicTerm)).length;
 await ev(`(() => { const input = document.querySelector('#comp-search'); input.value = ${JSON.stringify(publicTerm)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
