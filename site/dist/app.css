@@ -301,6 +301,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .rhero .idea { font-size: clamp(16px, 1.45vw, 19px); color: var(--ink2); margin: 0 0 20px; }
 .rhero .lr { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
 .lordpill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-radius: 99px; background: color-mix(in srgb, var(--card) 82%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); font-size: 14px; box-shadow: var(--shadow); }
+.lordpill.current { box-shadow: 0 0 0 2px var(--act), var(--shadow); }
 .lordpill img { width: 32px; height: 32px; border-radius: 99px; background: var(--card2); }
 .lordpill b { font-weight: 600; }
 .lordpill small { color: var(--ink3); font-size: 12.5px; }
@@ -494,7 +495,6 @@ body.playing .bar, body.playing .foot { display: none; }
 .comp-search-info { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin-top: 10px; }
 .comp-search-info p { margin: 0; }
 .comp-search-empty { color: var(--ink2); }
-.comp-rank-empty { display: block; grid-column: 1 / -1; padding: 12px 16px; color: var(--ink3); background: transparent; box-shadow: none; }
 @media (max-width: 700px) {
   .comp-search-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .comp-search-controls [data-comp-clear] { grid-column: 1 / -1; }

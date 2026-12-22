@@ -170,7 +170,7 @@ async function checkLineupActions(label, selector, expected) {
     return {
       code: copy?.dataset.copy || null,
       retired: copy?.hasAttribute('data-retired') || false,
-      missingCode: !!actions?.querySelector('button[disabled]') && [...actions.querySelectorAll('button[disabled]')].some((button) => button.textContent.trim() === '暂无阵容码'),
+      missingCode: [...(actions?.querySelectorAll('button[disabled]') || [])].some((button) => button.textContent.trim() === '暂未匹配阵容码' && button.title.includes('英雄名单完全一致')),
       guideUrl: guide?.getAttribute('href') || null,
       routeId: guide?.dataset.r || null,
       guideText: guide?.textContent.trim(),
@@ -298,6 +298,9 @@ check('开局：5 个禁用 + 还没看到', await ev(`document.querySelectorAll
 check('开局：默认「还没看到」并直接给方案', await ev(`document.querySelector('[data-ban="未知"]').classList.contains('on')`) && (await txt('#ans h2')) === '大河开团射');
 await ev(`document.querySelector('[data-ban="三分之地"]').click()`); await sleep(500);
 check('开局：禁三分 → 香香 · 大河开团射', (await txt('#ans .for b')) === '香香' && (await txt('#ans h2')) === '大河开团射', await txt('#ans h2'));
+const answerView = await ev(`(() => { const answer = document.querySelector('#ans'); const title = answer.querySelector('h2'); const button = answer.querySelector('.acts .btn.go'); return { top: title.getBoundingClientRect().top, barBottom: document.querySelector('#bar').getBoundingClientRect().bottom, startBottom: button.getBoundingClientRect().bottom, height: innerHeight, text: answer.querySelector('.share').textContent }; })()`);
+check('开局：手机选禁用后滚到推荐，首屏能看到开始按钮', answerView.top >= answerView.barBottom - 1 && answerView.top < answerView.height && answerView.startBottom <= answerView.height, JSON.stringify(answerView));
+check('开局：解释默认首推的攻略顺序和棋手适配理由', answerView.text.includes('按本局禁用对应的攻略顺序推荐') && answerView.text.includes('低阶英雄越多，弩炮越强') && answerView.text.includes('组合成绩供参考'));
 const openingRoute = ROUTES.find((route) => route.id === 'kaituan');
 const openingLord = await txt('#ans .for b');
 const openingKaituanStats = bestRouteCombination(openingRoute, openingLord, PUBLIC_SOURCES);
@@ -328,6 +331,7 @@ check(`我的棋手：无路线的 ${noRoute.length} 个置灰并标注暂无法
 await ev(`['嬴律','明先生'].forEach(n => document.querySelector('[data-own="'+n+'"]').click())`);
 await ev(`document.querySelector('#sheet [data-close].btn').click()`); await sleep(600);
 check('我的棋手：禁河洛时跳过孙小宾', (await txt('#ans .for b')) !== '孙小宾' && ['嬴律', '明先生'].includes(await txt('#ans .for b')), await txt('#ans .for b'));
+check('我的棋手：说明首推优先使用已拥有的适配棋手', (await txt('#ans .share')).includes('优先使用你拥有的适配棋手'));
 await ev(`localStorage.removeItem('wx.owned')`);
 
 // ---- 路线 ----
@@ -385,6 +389,8 @@ check('棋手抽屉', await ev(`document.querySelector('#sheet').open && documen
 await ev(`document.querySelector('#sheet').close()`);
 await go('/r/kaituan');
 check('路线：只在有兼容阵容码时显示导入块', await ev(`!!document.querySelector('.code [data-code]')`) === !!FACTS.routes.kaituan.code);
+const selectedRouteLord = ROUTES.find((route) => route.id === 'kaituan').lords[0];
+check('路线：标出开始对局使用的棋手，其他棋手明确是资料入口', await ev(`(() => { const active = document.querySelector('.lordpill.current'); const other = [...document.querySelectorAll('.lordpill:not(.current)')]; const start = document.querySelector('.rhero .acts .btn.go'); return active?.querySelector('b')?.textContent === ${JSON.stringify(selectedRouteLord)} && active.querySelector('small')?.textContent.includes('当前使用') && new URL(start.href).searchParams.get('lord') === ${JSON.stringify(selectedRouteLord)} && other.length > 0 && other.every((button) => button.getAttribute('aria-label')?.includes('查看棋手资料')); })()`));
 
 // ---- 对局模式 ----
 await size(1180, 820);
@@ -467,6 +473,9 @@ const compRankGroups = (() => {
 const compTopTenMatchCount = (query, lord = '') => compRankGroups.filter(group => group.some(r => compSearchMatch(r, query, lord))).length;
 const visibleCompCounts = () => ev("(() => ({ s2: [...document.querySelectorAll('#s2-comps .cp')].filter(x => !x.hidden).length, history: [...document.querySelectorAll('#historical-comps .cp')].filter(x => !x.hidden).length, rank: [...document.querySelectorAll('#historical-comps [data-comp-topten]')].filter(x => !x.hidden).length }))()");
 check('阵容：有搜索和棋手筛选控件', await ev("!!document.querySelector('#comp-search') && !!document.querySelector('#comp-lord') && !!document.querySelector('[data-comp-clear]') && document.querySelector('#comp-search-status')?.getAttribute('aria-live') === 'polite'"));
+const publicLords = [...new Set(PUBLIC_SOURCES.whatsYour.combinations.map((combination) => combination.lord))];
+const lordOptions = await ev(`[...document.querySelectorAll('#comp-lord option')].map((option) => option.value)`);
+check('阵容：棋手筛选包含公开榜关联的全部棋手', publicLords.every((name) => lordOptions.includes(name)));
 const visiblePublicCounts = () => ev("(() => ({ current: [...document.querySelectorAll('#public-popular .public-lineup')].filter(x => !x.hidden).length, wiki: [...document.querySelectorAll('#wiki-lineups .wiki-lineup')].filter(x => !x.hidden).length }))()");
 check('阵容：公开榜和知识库全量可见', JSON.stringify(await visiblePublicCounts()) === JSON.stringify({ current: publicLineupRecords.length, wiki: wikiLineupRecords.length }));
 await checkLineupActions('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
@@ -494,7 +503,18 @@ const searchTerm = '吕布';
 const searchExpected = { s2: s2SearchRecords.filter(r => compSearchMatch(r, searchTerm)).length, history: compsRecords.filter(r => compSearchMatch(r, searchTerm)).length, rank: compTopTenMatchCount(searchTerm) };
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = '吕布'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const searchVisible = await visibleCompCounts();
-check('阵容：按英雄名搜索并分别保留 S2/历史结果', searchVisible.s2 === searchExpected.s2 && searchVisible.history === searchExpected.history && searchVisible.rank === searchExpected.rank && searchVisible.s2 > 0 && searchVisible.history > 0, JSON.stringify({ searchExpected, searchVisible }));
+const searchStatus = await txt('#comp-search-status');
+check('阵容：按英雄名搜索并分别保留 S2/历史结果', searchVisible.s2 === searchExpected.s2 && searchVisible.history === searchExpected.history && searchVisible.rank === searchExpected.rank && searchVisible.s2 > 0 && searchVisible.history > 0 && searchStatus.includes(`历史前十 ${searchVisible.rank} /`), JSON.stringify({ searchExpected, searchVisible, searchStatus }));
+const historicalOnlyTerm = compsRecords.map((record) => record.name.trim()).find((term) => term &&
+  compTopTenMatchCount(term) === 0 &&
+  !publicLineupRows.some((record) => compSearchMatch(record, term)) &&
+  !wikiLineupRecords.some((record) => compSearchMatch(record, term)) &&
+  !s2SearchRecords.some((record) => compSearchMatch(record, term)));
+if (historicalOnlyTerm) {
+  await ev(`(() => { const input = document.querySelector('#comp-search'); input.value = ${JSON.stringify(historicalOnlyTerm)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const onlyHistorySections = await ev(`({ publicHidden: document.querySelector('#public-popular')?.hidden, wikiHidden: document.querySelector('#wiki-lineups')?.hidden, s2Hidden: document.querySelector('#s2-comps')?.hidden, rankHidden: document.querySelector('#historical-comps .cprank')?.hidden, historyHidden: document.querySelector('#historical-comps')?.hidden, matches: [...document.querySelectorAll('#historical-comps .cp')].filter((row) => !row.hidden).length })`);
+  check('阵容：历史搜索隐藏无结果的长榜区块，直接留下命中区', onlyHistorySections.publicHidden && onlyHistorySections.wikiHidden && onlyHistorySections.s2Hidden && onlyHistorySections.rankHidden && !onlyHistorySections.historyHidden && onlyHistorySections.matches > 0, JSON.stringify(onlyHistorySections));
+}
 const groupedLordTerm = '阿离';
 const groupedLordExpected = compTopTenMatchCount(groupedLordTerm);
 const representativeOnlyCount = compRankGroups.filter(group => compSearchMatch(group[0], groupedLordTerm)).length;
@@ -507,6 +527,11 @@ const nameExpected = { s2: s2SearchRecords.filter(r => compSearchMatch(r, nameTe
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = '神巫'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const nameVisible = await visibleCompCounts();
 check('阵容：按阵容名搜索', nameVisible.s2 === nameExpected.s2 && nameVisible.history === nameExpected.history && nameVisible.rank === nameExpected.rank && nameVisible.s2 > 0, JSON.stringify({ nameExpected, nameVisible }));
+const publicLord = publicLineupRows.find((row) => row.lords.length)?.lords[0];
+const publicLordExpected = publicLineupRows.filter((row) => compSearchMatch(row, '', publicLord)).length;
+await ev(`(() => { const input = document.querySelector('#comp-search'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); const select = document.querySelector('#comp-lord'); select.value = ${JSON.stringify(publicLord)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+const publicLordVisible = await visiblePublicCounts();
+check('阵容：按公开榜关联棋手筛选显示对应阵容', publicLordVisible.current === publicLordExpected && publicLordExpected > 0, JSON.stringify({ publicLord, publicLordExpected, publicLordVisible }));
 const selectedLord = '姜导';
 const lordOnlyExpected = { s2: s2SearchRecords.filter(r => compSearchMatch(r, '', selectedLord)).length, history: compsRecords.filter(r => compSearchMatch(r, '', selectedLord)).length, rank: compTopTenMatchCount('', selectedLord) };
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); const select = document.querySelector('#comp-lord'); select.value = '姜导'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
@@ -521,9 +546,9 @@ const clearVisible = await visibleCompCounts();
 check('阵容：清除筛选恢复完整阵容列表', clearVisible.s2 === s2SearchRecords.length && clearVisible.history === compsRecords.length && clearVisible.rank === compRankGroups.length && !await ev("document.querySelector('#comp-search').value || document.querySelector('#comp-lord').value"));
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = '绝无此阵容'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const noMatchVisible = await visibleCompCounts();
-check('阵容：无匹配时显示提示且不显示错误阵容', noMatchVisible.s2 === 0 && noMatchVisible.history === 0 && noMatchVisible.rank === 0 && await ev("!document.querySelector('#comp-search-empty').hidden && !document.querySelector('[data-comp-rank-empty]').hidden"));
+check('阵容：无匹配时显示提示并收起所有空榜单', noMatchVisible.s2 === 0 && noMatchVisible.history === 0 && noMatchVisible.rank === 0 && await ev("!document.querySelector('#comp-search-empty').hidden && ['#public-popular', '#wiki-lineups', '#s2-comps', '#historical-comps'].every((selector) => document.querySelector(selector).hidden)"));
 await ev("document.querySelector('[data-comp-clear]').click()");
-check('阵容：无结果后清除可恢复列表', JSON.stringify(await visibleCompCounts()) === JSON.stringify({ s2: s2SearchRecords.length, history: compsRecords.length, rank: compRankGroups.length }));
+check('阵容：无结果后清除可恢复列表和榜单区块', JSON.stringify(await visibleCompCounts()) === JSON.stringify({ s2: s2SearchRecords.length, history: compsRecords.length, rank: compRankGroups.length }) && await ev("['#public-popular', '#wiki-lineups', '#s2-comps', '#historical-comps', '#historical-comps .cprank'].every((selector) => !document.querySelector(selector).hidden)"));
 check('阵容：阵容数量与数据一致', await ev(`document.querySelectorAll('#historical-comps .cp').length`) === compsRecords.length);
 check('阵容：含下架牌的记录保留档案标记', await ev(`document.querySelectorAll('#historical-comps .cp .archived').length`) === compsMeta.withRetiredHeroes);
 if (compsMeta.withRetiredHeroes) {
