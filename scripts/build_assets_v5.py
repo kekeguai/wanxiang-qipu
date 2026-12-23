@@ -56,8 +56,9 @@ def trace(png, blur=7):
     from PIL import Image, ImageFilter
     im = Image.open(png).convert('RGBA')
     lum, a = im.convert('L'), im.getchannel('A')
+    pixels = lambda img: img.get_flattened_data() if hasattr(img, 'get_flattened_data') else img.getdata()
     base = Image.new('L', im.size)
-    base.putdata([int(x * y / 255) for x, y in zip(lum.getdata(), a.getdata())])
+    base.putdata([int(x * y / 255) for x, y in zip(pixels(lum), pixels(a))])
     pad = Image.new('L', (im.width + 4, im.height + 4), 0)
     pad.paste(base, (2, 2))
     big = pad.resize((pad.width * 12, pad.height * 12), Image.BICUBIC).filter(ImageFilter.GaussianBlur(blur))

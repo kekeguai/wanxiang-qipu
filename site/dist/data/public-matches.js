@@ -1,8 +1,14 @@
-function routeSimilarity(route, heroes) {
+const RECORD_INDEX = Symbol('recordIndex');
+
+function routeBoardSet(route) {
+  return new Set(route.board.map((item) => item.h));
+}
+
+function routeSimilarity(route, heroes, board = routeBoardSet(route)) {
   const roster = new Set(heroes);
   if (!roster.has(route.carry)) return null;
-  const board = new Set(route.board.map((item) => item.h));
-  const overlap = [...board].filter((hero) => roster.has(hero)).length;
+  let overlap = 0;
+  for (const hero of board) if (roster.has(hero)) overlap++;
   if (overlap < 5) return null;
   return overlap / (board.size + roster.size - overlap);
 }
@@ -15,9 +21,32 @@ function compatibleLords(lords = [], otherLords = []) {
   return !lords.length || !otherLords.length || lords.some((lord) => otherLords.includes(lord));
 }
 
+function heroRosterKey(heroes) {
+  if (!heroes?.length) return '';
+  return [...new Set(heroes)].sort().join('\0');
+}
+
+export function indexLineupRecords(records = []) {
+  const byKey = new Map();
+  for (const record of records) {
+    const key = heroRosterKey(record.heroes);
+    if (!key) continue;
+    const bucket = byKey.get(key);
+    if (bucket) bucket.push(record);
+    else byKey.set(key, [record]);
+  }
+  return { [RECORD_INDEX]: true, byKey };
+}
+
 function matchingLineupRecords(lineup, records) {
+  const key = heroRosterKey(lineup.heroes);
+  if (!key) return [];
+  if (records && records[RECORD_INDEX]) {
+    const bucket = records.byKey.get(key);
+    if (!bucket) return [];
+    return bucket.filter((record) => compatibleLords(lineup.lords, record.lords));
+  }
   const heroes = [...new Set(lineup.heroes || [])];
-  if (!heroes.length) return [];
   return records.filter((record) => {
     if (!compatibleLords(lineup.lords, record.lords)) return false;
     const roster = new Set(record.heroes || []);
@@ -91,18 +120,37 @@ export function publicLineupActions(lineup, { records = [], routes = [], retired
 export function routeCombinations(route, sources) {
   const rows = [];
   const lineups = sources.whatsYour?.lineups || [];
-  for (const combination of sources.whatsYour?.combinations || []) {
-    if (!route.lords.includes(combination.lord)) continue;
+  const combinations = sources.whatsYour?.combinations || [];
+  if (!lineups.length || !combinations.length) return rows;
+  const routeLords = new Set(route.lords);
+  const board = routeBoardSet(route);
+  const lineupsByName = new Map();
+  for (const lineup of lineups) {
+    const entry = { lineup, factions: factions(lineup.faction) };
+    const bucket = lineupsByName.get(lineup.name);
+    if (bucket) bucket.push(entry);
+    else lineupsByName.set(lineup.name, [entry]);
+  }
+  for (const combination of combinations) {
+    if (!routeLords.has(combination.lord)) continue;
+    const named = lineupsByName.get(combination.lineup);
+    if (!named) continue;
     const combinationFactions = factions(combination.faction);
     if (!combinationFactions.length) continue;
     // The lineup page can list additional factions for the same named family.
-    const candidates = lineups.filter((lineup) => lineup.name === combination.lineup &&
-      combinationFactions.every((faction) => factions(lineup.faction).includes(faction)));
-    if (candidates.length !== 1) continue;
-    const lineup = candidates[0];
-    const similarity = routeSimilarity(route, lineup.heroes);
+    let matched = null;
+    let count = 0;
+    for (const candidate of named) {
+      if (combinationFactions.every((faction) => candidate.factions.includes(faction))) {
+        matched = candidate.lineup;
+        count++;
+        if (count > 1) break;
+      }
+    }
+    if (count !== 1) continue;
+    const similarity = routeSimilarity(route, matched.heroes, board);
     if (similarity === null) continue;
-    rows.push({ ...combination, heroes: [...lineup.heroes], lineupUrl: lineup.url, similarity });
+    rows.push({ ...combination, heroes: [...matched.heroes], lineupUrl: matched.url, similarity });
   }
   return rows.sort((a, b) => b.similarity - a.similarity || b.sharePct - a.sharePct || a.rank - b.rank);
 }
@@ -113,9 +161,13 @@ export function bestRouteCombination(route, lord, sources) {
 
 export function routeWikiLineups(route, sources) {
   const rows = [];
-  for (const lineup of sources.wxqWiki?.lineups || []) {
-    if (!lineup.lords.some((lord) => route.lords.includes(lord))) continue;
-    const similarity = routeSimilarity(route, lineup.heroes);
+  const wikiLineups = sources.wxqWiki?.lineups || [];
+  if (!wikiLineups.length) return rows;
+  const routeLords = new Set(route.lords);
+  const board = routeBoardSet(route);
+  for (const lineup of wikiLineups) {
+    if (!lineup.lords.some((lord) => routeLords.has(lord))) continue;
+    const similarity = routeSimilarity(route, lineup.heroes, board);
     if (similarity === null) continue;
     rows.push({ ...lineup, similarity });
   }

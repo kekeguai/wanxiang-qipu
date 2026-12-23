@@ -6,7 +6,7 @@ import { ICONS } from './data/icons.js';
 import { Glass, composeAnswer, composeParade } from './glass.js';
 import { SITE, SEO, routeSeo, playSeo } from './data/seo.js';
 import { PUBLIC_SOURCES } from './data/public-sources.js';
-import { routeCombinations, routeWikiLineups, bestRouteCombination, publicLineupActions, publicLineupStats } from './data/public-matches.js';
+import { routeCombinations, routeWikiLineups, publicLineupActions, publicLineupStats, indexLineupRecords } from './data/public-matches.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -22,6 +22,42 @@ const sheet = $('#sheet');
 const panel = $('#panel');
 
 let CARDS = null, BY = {}, ART = {}, COMPS = { meta: {}, records: [] };
+let INDEXED_ALL_RECORDS = indexLineupRecords([]);
+let INDEXED_HISTORY_RECORDS = indexLineupRecords([]);
+let INDEXED_S2_RECORDS = indexLineupRecords([]);
+let RETIRED_HEROES_SET = new Set();
+
+const ROUTE_COMBOS_CACHE = new Map();
+function cachedRouteCombinations(route) {
+  let rows = ROUTE_COMBOS_CACHE.get(route.id);
+  if (!rows) {
+    rows = routeCombinations(route, PUBLIC_SOURCES);
+    ROUTE_COMBOS_CACHE.set(route.id, rows);
+  }
+  return rows;
+}
+function cachedBestRouteCombination(route, lord) {
+  return cachedRouteCombinations(route).find((row) => row.lord === lord) || null;
+}
+
+const PUBLIC_LINEUP_ROWS = (() => {
+  const splitFactions = (value) => String(value || '').split('/').map((part) => part.trim()).filter(Boolean);
+  const combosByLineup = new Map();
+  for (const combination of PUBLIC_SOURCES.whatsYour.combinations) {
+    const entry = { lord: combination.lord, factions: splitFactions(combination.faction) };
+    const bucket = combosByLineup.get(combination.lineup);
+    if (bucket) bucket.push(entry);
+    else combosByLineup.set(combination.lineup, [entry]);
+  }
+  return PUBLIC_SOURCES.whatsYour.lineups.map((row) => {
+    const rowFactions = splitFactions(row.faction);
+    const candidates = combosByLineup.get(row.name) || [];
+    const lords = [...new Set(candidates
+      .filter((combination) => combination.factions.every((faction) => rowFactions.includes(faction)))
+      .map((combination) => combination.lord))];
+    return { ...row, lords };
+  });
+})();
 
 const store = {
   get(k, d) { try { const v = localStorage.getItem('wx.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -189,7 +225,7 @@ function homePage(q) {
 
 function routeTile(r) {
   const f = F[r.id];
-  const row = bestRouteCombination(r, lordFor(r).lord, PUBLIC_SOURCES);
+  const row = cachedBestRouteCombination(r, lordFor(r).lord);
   return `<a class="rt" href="/r/${esc(r.id)}">
     <div class="pic">${f.splash ? `<img src="${esc(f.splash.src)}" alt="" loading="lazy" style="object-position:${f.splash.fx}% ${Math.min(40, f.splash.fy)}%">` : ''}${facLabel(r.faction)}</div>
     <div class="bd">
@@ -210,9 +246,9 @@ function jac(a, b) {
 
 function publicLineupActionsHTML(row) {
   const actions = publicLineupActions(row, {
-    records: [...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])],
+    records: INDEXED_ALL_RECORDS,
     routes: ROUTES,
-    retiredHeroes: Object.keys(COMPS.meta?.retiredHeroes || {}),
+    retiredHeroes: RETIRED_HEROES_SET,
   });
   const copyButton = actions.code
     ? `<button class="btn sm" type="button" data-copy="${esc(actions.code)}"${actions.retired ? ' data-retired title="含已下架牌，可能无法导入"' : ''}>${actions.retired ? '复制旧阵容码' : '复制阵容码'}</button>`
@@ -225,8 +261,8 @@ function publicLineupActionsHTML(row) {
 
 function publicLineupStatsHTML(row) {
   const snapshots = publicLineupStats(row, {
-    historyRecords: COMPS.records || [],
-    s2Records: COMPS.currentSeason?.records || [],
+    historyRecords: INDEXED_HISTORY_RECORDS,
+    s2Records: INDEXED_S2_RECORDS,
   });
   const labels = [
     { key: 's2', label: 'S2 阵容组', meta: COMPS.currentSeason?.meta },
@@ -248,12 +284,7 @@ function publicLineupStatsHTML(row) {
 }
 
 function publicLineupsSection(revealOnScroll = false, limit = 10) {
-  const rows = PUBLIC_SOURCES.whatsYour.lineups.slice(0, limit).map((row) => ({
-    ...row,
-    lords: [...new Set(PUBLIC_SOURCES.whatsYour.combinations
-      .filter((combination) => combination.lineup === row.name && combination.faction.split('/').every((faction) => row.faction.split('/').map((part) => part.trim()).includes(faction.trim())))
-      .map((combination) => combination.lord))],
-  }));
+  const rows = PUBLIC_LINEUP_ROWS.slice(0, limit);
   return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="public-popular">
     <div class="hdr"><div><h2 class="d">公开阵容榜</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按公开份额展示 ${rows.length} 套，共 ${publicMeta.gameCount.toLocaleString()} 场对局、${publicMeta.sampleCount.toLocaleString()} 份样本。</p></div></div>
     <div class="rs2grid">${rows.map((row) => `<article class="rs2row public-lineup" data-lineup="${esc(row.name)}" ${cpSearchAttrs(row)}>
@@ -284,7 +315,7 @@ function answerHTML(ban) {
   const picks = picksFor(ban);
   const p = picks[0];
   const r = p.r, f = F[r.id];
-  const row = bestRouteCombination(r, p.lord, PUBLIC_SOURCES);
+  const row = cachedBestRouteCombination(r, p.lord);
   const alt = r.lords.filter((l) => l !== p.lord);
   const note = BANS[ban]?.note;
   const reason = r.lordWhy?.[p.lord];
@@ -303,7 +334,7 @@ function answerHTML(ban) {
     ${alt.length ? `<p class="nolord">没有${esc(p.lord)}：${alt.map(esc).join('、')}也能打。</p>` : ''}
     ${note ? `<p class="note">${esc(note)}</p>` : ''}
     <div class="alts"><div class="t">备选</div>
-      ${picks.slice(1, 4).map((a) => { const stats = bestRouteCombination(a.r, a.lord, PUBLIC_SOURCES); const c = BY[a.r.carry]; return `<a class="alt" href="/r/${esc(a.id)}">
+      ${picks.slice(1, 4).map((a) => { const stats = cachedBestRouteCombination(a.r, a.lord); const c = BY[a.r.carry]; return `<a class="alt" href="/r/${esc(a.id)}">
         <span class="ai">${c?.art ? `<img src="${esc(c.art)}" alt="">` : ''}</span>
         <span><span class="an">${esc(a.r.name)}</span><span class="al">${esc(a.lord)}${a.have ? '' : '（你没有）'} · ${esc(short(a.r.faction))}</span></span>
         <span class="av">${stats ? stats.avg.toFixed(2) : '—'}<small>${stats ? '同体系组合' : '公开组合待匹配'}</small></span></a>`; }).join('')}
@@ -458,7 +489,7 @@ function routeS2VariantRows(r, s2) {
 }
 
 function routePublicContext(route) {
-  const rows = routeCombinations(route, PUBLIC_SOURCES);
+  const rows = cachedRouteCombinations(route);
   const wikiRows = routeWikiLineups(route, PUBLIC_SOURCES).slice(0, 3);
   return `<section class=\"wrap sec rv\" id=\"route-public-context\">
     <div class=\"hdr\"><div><h2 class=\"d\">同体系公开组合</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按相同主核、至少五张英雄重合和适配棋手匹配。</p></div></div>
@@ -475,7 +506,7 @@ function routePage(id) {
   if (!r) return notFound();
   const f = F[id];
   const selectedLord = lordFor(r).lord;
-  const row = bestRouteCombination(r, selectedLord, PUBLIC_SOURCES);
+  const row = cachedBestRouteCombination(r, selectedLord);
   const s = f.stat;
   const tiers = r.board.map((b) => BY[b.h]).filter(Boolean);
   const top = Math.max(...tiers.map((c) => c.tier));
@@ -484,7 +515,7 @@ function routePage(id) {
   const contText = !cont ? '—' : cont.level === 3 ? '很怕' : cont.level === 2 ? '有点怕' : '不怕';
   const contSub = (!cont ? '' : cont.level === 1 ? '单张就能用，被抢一张影响不大' : cont.level === 3 ? '同局有人一起打，名次明显变差' : '同局有人一起打，会差一些') + (f.pick != null ? `；${Math.round(f.pick)}% 的对局里有人打` : '');
   const lordsHTML = r.lords.map((name) => {
-    const stats = bestRouteCombination(r, name, PUBLIC_SOURCES);
+    const stats = cachedBestRouteCombination(r, name);
     const selected = name === selectedLord;
     const description = selected ? '当前开始对局使用的棋手' : '点击查看棋手资料';
     return `<button class="lordpill${selected ? ' current' : ''}" data-lord="${esc(name)}" type="button" aria-label="${esc(name)}，${description}" title="${esc(r.lordWhy?.[name] || '')}"><img src="${esc(lordIcon(name))}" alt=""><b>${esc(name)}</b><small>${selected ? '当前使用' : '查看资料'} · ${stats ? `同体系 ${stats.avg.toFixed(2)}` : '公开组合待匹配'}</small></button>`;
@@ -736,11 +767,17 @@ document.addEventListener('visibilitychange', async () => {
 });
 
 // ---------- 页面：棋手 ----------
+const LORD_COMBOS_CACHE = new Map();
 function lordCombinations(lord) {
-  return ROUTES.flatMap((route) => routeCombinations(route, PUBLIC_SOURCES)
-    .filter((row) => row.lord === lord)
-    .map((row) => ({ ...row, route })))
-    .sort((a, b) => b.sharePct - a.sharePct || a.rank - b.rank);
+  let rows = LORD_COMBOS_CACHE.get(lord);
+  if (!rows) {
+    rows = ROUTES.flatMap((route) => cachedRouteCombinations(route)
+      .filter((row) => row.lord === lord)
+      .map((row) => ({ ...row, route })))
+      .sort((a, b) => b.sharePct - a.sharePct || a.rank - b.rank);
+    LORD_COMBOS_CACHE.set(lord, rows);
+  }
+  return rows;
 }
 
 function lordsPage() {
@@ -801,7 +838,7 @@ function cardsFill() {
   if (q) list = list.filter((c) => c.name.includes(q) || (c.text || '').includes(q) || (c.awake || '').includes(q));
   if (cq.tab === 'heroes') {
     g.className = 'cgrid';
-    g.innerHTML = list.sort((a, b) => a.tier - b.tier).map((c) => card(c.name)).join('') || '<p class="small">没有找到。</p>';
+    g.innerHTML = [...list].sort((a, b) => a.tier - b.tier).map((c) => card(c.name)).join('') || '<p class="small">没有找到。</p>';
   } else {
     g.className = 'cgrid txt';
     g.innerHTML = list.map((c) => `<button class="ci" data-card="${esc(c.name)}" data-card-kind="${esc(cq.tab)}"><img src="${esc(c.img || '')}" alt="" loading="lazy"><span><b>${esc(c.name)}</b><p>${esc(c.text || '')}</p></span></button>`).join('') || '<p class="small">没有找到。</p>';
@@ -1005,42 +1042,63 @@ function cpSearchControls() {
   </section>`;
 }
 
-function compsFill() {
+let compsCache = null;
+
+function buildCompsCache() {
   const input = $('#comp-search'), select = $('#comp-lord');
-  if (!input || !select) return;
-  const query = input.value.trim().toLowerCase();
-  const lord = select.value;
-  const matches = (el) => {
-    const textMatch = !query || (el.dataset.compSearch || '').toLowerCase().includes(query);
+  if (!input || !select) return null;
+  const index = (selector) => $$(selector).map((el) => {
     let lords = [];
     try { lords = JSON.parse(el.dataset.compLords || '[]'); } catch {}
-    return textMatch && (!lord || lords.includes(lord));
+    return {
+      el,
+      search: (el.dataset.compSearch || '').toLowerCase(),
+      lords: new Set(lords),
+    };
+  });
+  const current = index('#public-popular .public-lineup');
+  const wiki = index('#wiki-lineups .wiki-lineup');
+  const s2 = index('#s2-comps [data-comp-item]');
+  const historical = index('#historical-comps [data-comp-item]');
+  const topTen = index('#historical-comps [data-comp-topten]');
+  return {
+    input,
+    select,
+    groups: { current, wiki, s2, historical, topTen },
+    all: [...current, ...wiki, ...s2, ...historical, ...topTen],
+    sections: {
+      publicPopular: $('#public-popular'),
+      wikiLineups: $('#wiki-lineups'),
+      s2Comps: $('#s2-comps'),
+      historicalComps: $('#historical-comps'),
+      rank: $('#historical-comps .cprank'),
+    },
+    status: $('#comp-search-status'),
+    empty: $('#comp-search-empty'),
   };
-  const s2 = $$('#s2-comps [data-comp-item]');
-  const current = $$('#public-popular .public-lineup');
-  const wiki = $$('#wiki-lineups .wiki-lineup');
-  const historical = $$('#historical-comps [data-comp-item]');
-  const topTen = $$('#historical-comps [data-comp-topten]');
-  for (const el of [...current, ...wiki, ...s2, ...historical, ...topTen]) el.hidden = !matches(el);
-  const visibleCurrent = current.filter((el) => !el.hidden).length;
-  const visibleWiki = wiki.filter((el) => !el.hidden).length;
-  const visibleS2 = s2.filter((el) => !el.hidden).length;
-  const visibleHistory = historical.filter((el) => !el.hidden).length;
-  const visibleTopTen = topTen.filter((el) => !el.hidden).length;
-  const sections = [
-    ['#public-popular', visibleCurrent],
-    ['#wiki-lineups', visibleWiki],
-    ['#s2-comps', visibleS2],
-    ['#historical-comps', visibleHistory + visibleTopTen],
-    ['#historical-comps .cprank', visibleTopTen],
-  ];
-  for (const [selector, count] of sections) {
-    const section = $(selector);
-    if (section) section.hidden = count === 0;
+}
+
+function compsFill() {
+  if (!compsCache || !compsCache.input.isConnected) compsCache = buildCompsCache();
+  if (!compsCache) return;
+  const { input, select, groups, all, sections, status, empty } = compsCache;
+  const query = input.value.trim().toLowerCase();
+  const lord = select.value;
+  for (const item of all) {
+    const matched = (!query || item.search.includes(query)) && (!lord || item.lords.has(lord));
+    item.el.hidden = !matched;
   }
-  const status = $('#comp-search-status');
-  if (status) status.textContent = `公开榜 ${visibleCurrent} / ${current.length} 套 · 知识库 ${visibleWiki} / ${wiki.length} 套 · 历史 S2 ${visibleS2} / ${s2.length} 套 · 历史前十 ${visibleTopTen} / ${topTen.length} 套 · 历史 ${visibleHistory} / ${historical.length} 套`;
-  const empty = $('#comp-search-empty');
+  const visibleCurrent = groups.current.filter((item) => !item.el.hidden).length;
+  const visibleWiki = groups.wiki.filter((item) => !item.el.hidden).length;
+  const visibleS2 = groups.s2.filter((item) => !item.el.hidden).length;
+  const visibleHistory = groups.historical.filter((item) => !item.el.hidden).length;
+  const visibleTopTen = groups.topTen.filter((item) => !item.el.hidden).length;
+  if (sections.publicPopular) sections.publicPopular.hidden = visibleCurrent === 0;
+  if (sections.wikiLineups) sections.wikiLineups.hidden = visibleWiki === 0;
+  if (sections.s2Comps) sections.s2Comps.hidden = visibleS2 === 0;
+  if (sections.historicalComps) sections.historicalComps.hidden = visibleHistory + visibleTopTen === 0;
+  if (sections.rank) sections.rank.hidden = visibleTopTen === 0;
+  if (status) status.textContent = `公开榜 ${visibleCurrent} / ${groups.current.length} 套 · 知识库 ${visibleWiki} / ${groups.wiki.length} 套 · 历史 S2 ${visibleS2} / ${groups.s2.length} 套 · 历史前十 ${visibleTopTen} / ${groups.topTen.length} 套 · 历史 ${visibleHistory} / ${groups.historical.length} 套`;
   if (empty) empty.hidden = visibleCurrent + visibleWiki + visibleS2 + visibleHistory + visibleTopTen !== 0;
 }
 
@@ -1175,6 +1233,7 @@ function render(o = {}) {
   else if (a === 'route') { go('/r/' + b, { replace: true }); return; }
   else html = notFound();
   const swap = () => {
+    compsCache = null;
     view.innerHTML = html;
     if (!o.keepScroll && !(o.step && same)) window.scrollTo(0, 0);
     mount && mount();
@@ -1293,7 +1352,9 @@ document.addEventListener('touchend', (e) => {
   const dx = e.changedTouches[0].clientX - tx[0], dy = e.changedTouches[0].clientY - tx[1];
   tx = null;
   if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-    const i = +(new URLSearchParams(location.search).get('s') ?? 0);
+    const id = playId();
+    if (!id) return;
+    const i = +(new URLSearchParams(location.search).get('s') ?? store.get('play.' + id, 0));
     playStep(dx < 0 ? i + 1 : i - 1);
   }
 }, { passive: true });
@@ -1325,7 +1386,11 @@ function fixAssets(o, seen = new Set()) {
   if (comps) COMPS = comps;
   ART = art.card || {};
   for (const o of [CARDS, ART, COMPS, FACTS]) fixAssets(o);
+  INDEXED_HISTORY_RECORDS = indexLineupRecords(COMPS.records || []);
+  INDEXED_S2_RECORDS = indexLineupRecords(COMPS.currentSeason?.records || []);
+  INDEXED_ALL_RECORDS = indexLineupRecords([...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])]);
+  RETIRED_HEROES_SET = new Set(Object.keys(COMPS.meta?.retiredHeroes || {}));
   for (const k of ['talents', 'equipment', 'effects', 'heroes']) for (const c of cards[k]) BY[c.name] = { ...c, _k: k };
-  await document.fonts?.ready;
+  if (document.fonts?.ready) await Promise.race([document.fonts.ready, new Promise((ok) => setTimeout(ok, 120))]);
   render();
 })();

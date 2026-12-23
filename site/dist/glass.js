@@ -83,7 +83,7 @@ export class Glass {
     this.o = Object.assign({ flute: 26, edge: 0, vert: 0, tint: [0.9, 0.93, 1.0], frost: 0.16, dpr: 1.5 }, opts);
     this.gl = canvas.getContext('webgl2', { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: false });
     this.ok = !!this.gl;
-    this.open = -1; this.amt = 1; this.pan = 0; this.panSpeed = 0; this.t = 0;
+    this.open = -1; this.amt = 1; this.pan = 0; this.panSpeed = 0; this.t = 0; this.revealRaf = 0;
     this.ptr = [0.5, 0.5]; this.ptrT = [0.5, 0.5];
     this.aInfo = null; this.bInfo = null;
     if (!this.ok) return;
@@ -192,19 +192,27 @@ export class Glass {
   // 推开玻璃：open 从 0 → 1
   reveal(dur = 1.1, cb) {
     if (!this.ok) return cb && cb();
+    cancelAnimationFrame(this.revealRaf);
+    this.revealRaf = 0;
     this.open = 0; this.anim = true;
     const t0 = performance.now();
     const step = (ts) => {
+      if (!this.ok) { this.anim = false; this.revealRaf = 0; return; }
       const k = Math.min(1, (ts - t0) / (dur * 1000));
       this.open = 1 - Math.pow(1 - k, 3);
-      if (k < 1) requestAnimationFrame(step); else { this.anim = false; this.open = 1; cb && cb(); }
+      if (k < 1) this.revealRaf = requestAnimationFrame(step);
+      else { this.anim = false; this.revealRaf = 0; this.open = 1; cb && cb(); }
     };
-    requestAnimationFrame(step);
+    this.revealRaf = requestAnimationFrame(step);
     this.kick();
   }
 
   destroy() {
+    this.ok = false;
+    this.anim = false;
     cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.revealRaf);
+    this.raf = 0; this.revealRaf = 0;
     this.ro?.disconnect(); this.io?.disconnect();
     const ext = this.gl?.getExtension('WEBGL_lose_context');
     ext && ext.loseContext();
