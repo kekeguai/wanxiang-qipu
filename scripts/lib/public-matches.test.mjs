@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { routeCombinations, bestRouteCombination, routeWikiLineups, publicLineupActions, publicLineupStats } from '../../site/dist/data/public-matches.js';
+import { routeCombinations, bestRouteCombination, routeWikiLineups, publicLineupActions, publicLineupStats, indexLineupRecords } from '../../site/dist/data/public-matches.js';
 import { PUBLIC_SOURCES } from '../../site/dist/data/public-sources.js';
 import { ROUTES } from '../../site/dist/data/plan.js';
 
@@ -238,4 +238,41 @@ test('public stats require finite games and average and retain missing rates as 
   assert.deepEqual(publicLineupStats(publicLineup, { historyRecords: [{ ...statsRecord, st: { n: 200, m: 3.25, f: NaN, t: Infinity } }] }).history, {
     games: 200, average: 3.25, win: null, top3: null,
   });
+});
+
+test('indexLineupRecords matches raw array behavior for public actions and stats', () => {
+  const duplicate = { ...statsRecord, code: '23456789012345678' };
+  const s2Record = { ...statsRecord, code: '10006', st: { n: 80, m: 2.75, f: 0.25, t: 0.65 } };
+  const unrelated = { code: '99999999999999999', heroes: ['甲', '乙'], lords: ['棋手'], rosterKey: 'other', st: { n: 10, m: 4.1 } };
+  const historyRecords = [statsRecord, duplicate, unrelated];
+  const s2Records = [s2Record];
+  const allRecords = [...s2Records, ...historyRecords];
+
+  const indexedAll = indexLineupRecords(allRecords);
+  const indexedHistory = indexLineupRecords(historyRecords);
+  const indexedS2 = indexLineupRecords(s2Records);
+
+  const probes = [
+    publicLineup,
+    { ...publicLineup, heroes: [...heroes].reverse(), key: duplicate.code },
+    { ...publicLineup, heroes: [...heroes, heroes[0]], lords: [] },
+    { ...publicLineup, lords: ['其他棋手'] },
+    { ...publicLineup, heroes: heroes.slice(0, 5) },
+    { ...publicLineup, heroes: [] },
+  ];
+  for (const probe of probes) {
+    assert.deepEqual(
+      publicLineupActions(probe, { records: indexedAll, routes: [currentRoute], retiredHeroes: new Set() }),
+      publicLineupActions(probe, { records: allRecords, routes: [currentRoute], retiredHeroes: [] }),
+    );
+    assert.deepEqual(
+      publicLineupStats(probe, { historyRecords: indexedHistory, s2Records: indexedS2 }),
+      publicLineupStats(probe, { historyRecords, s2Records }),
+    );
+  }
+  const conflicting = [{ ...statsRecord }, { ...statsRecord, st: { ...statsRecord.st, n: 201 } }];
+  assert.deepEqual(
+    publicLineupStats(publicLineup, { historyRecords: indexLineupRecords(conflicting) }),
+    { history: null, s2: null },
+  );
 });
