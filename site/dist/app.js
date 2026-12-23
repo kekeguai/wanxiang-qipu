@@ -22,10 +22,41 @@ const sheet = $('#sheet');
 const panel = $('#panel');
 
 let CARDS = null, BY = {}, ART = {}, COMPS = { meta: {}, records: [] };
+let compsLoaded = false;
+let compsPromise = null;
 let INDEXED_ALL_RECORDS = indexLineupRecords([]);
 let INDEXED_HISTORY_RECORDS = indexLineupRecords([]);
 let INDEXED_S2_RECORDS = indexLineupRecords([]);
 let RETIRED_HEROES_SET = new Set();
+
+function routeNeedsComps(firstPart) {
+  return !firstPart || firstPart === 'routes' || firstPart === 'r' || firstPart === 'route' || firstPart === 'comps' || firstPart === 'rules';
+}
+
+function ensureComps() {
+  if (compsLoaded) return Promise.resolve(COMPS);
+  if (!compsPromise) {
+    compsPromise = fetch('/data/comps.json')
+      .then((r) => r.json())
+      .then((comps) => {
+        if (comps) {
+          COMPS = comps;
+          fixAssets(COMPS);
+          INDEXED_HISTORY_RECORDS = indexLineupRecords(COMPS.records || []);
+          INDEXED_S2_RECORDS = indexLineupRecords(COMPS.currentSeason?.records || []);
+          INDEXED_ALL_RECORDS = indexLineupRecords([...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])]);
+          RETIRED_HEROES_SET = new Set(Object.keys(COMPS.meta?.retiredHeroes || {}));
+        }
+        compsLoaded = true;
+        return COMPS;
+      })
+      .catch(() => {
+        compsPromise = null;
+        return COMPS;
+      });
+  }
+  return compsPromise;
+}
 
 const ROUTE_COMBOS_CACHE = new Map();
 function cachedRouteCombinations(route) {
@@ -1153,7 +1184,8 @@ function openSheet(html) {
 }
 sheet.addEventListener('click', (e) => { if (e.target === sheet || e.target.closest('[data-close]')) sheet.close(); });
 
-function openNote() {
+async function openNote() {
+  if (!compsLoaded) await ensureComps();
   openSheet(`<h2 class="d">数字怎么来的</h2>
     <p>路线打法按官方卡面与机制编写。公开组合和社区指标按各自统计口径展示。</p>
     <dl>
@@ -1211,9 +1243,18 @@ function go(p, { replace = false } = {}) {
 }
 
 let lastKey = '';
+let renderSeq = 0;
 function render(o = {}) {
   const { parts, q } = parse();
   const [a, b] = parts;
+  if (routeNeedsComps(a) && !compsLoaded && !o._afterComps) {
+    const seq = ++renderSeq;
+    ensureComps().then(() => {
+      if (seq === renderSeq) render({ ...o, _afterComps: true });
+    });
+    return;
+  }
+  renderSeq++;
   const key = `${a || ''}/${b || ''}`;
   const first = !lastKey;
   const same = key === lastKey;
@@ -1378,19 +1419,15 @@ function fixAssets(o, seen = new Set()) {
 (async function boot() {
   // 旧哈希链接（#/r/xxx）换成新地址，分享出去的旧链接继续可用
   if (location.hash.startsWith('#/')) history.replaceState(null, '', location.hash.slice(1));
-  const [cards, art, comps] = await Promise.all([
+  const initialPart = parse().parts[0];
+  const [cards, art] = await Promise.all([
     fetch('/data/cards.json').then((r) => r.json()),
     fetch('/data/art.json').then((r) => r.json()).catch(() => ({})),
-    fetch('/data/comps.json').then((r) => r.json()).catch(() => null),
+    routeNeedsComps(initialPart) ? ensureComps() : Promise.resolve(null),
   ]);
   CARDS = cards;
-  if (comps) COMPS = comps;
   ART = art.card || {};
-  for (const o of [CARDS, ART, COMPS, FACTS]) fixAssets(o);
-  INDEXED_HISTORY_RECORDS = indexLineupRecords(COMPS.records || []);
-  INDEXED_S2_RECORDS = indexLineupRecords(COMPS.currentSeason?.records || []);
-  INDEXED_ALL_RECORDS = indexLineupRecords([...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])]);
-  RETIRED_HEROES_SET = new Set(Object.keys(COMPS.meta?.retiredHeroes || {}));
+  for (const o of [CARDS, ART, FACTS]) fixAssets(o);
   for (const k of ['talents', 'equipment', 'effects', 'heroes']) for (const c of cards[k]) BY[c.name] = { ...c, _k: k };
   if (document.fonts?.ready) await Promise.race([document.fonts.ready, new Promise((ok) => setTimeout(ok, 120))]);
   render();

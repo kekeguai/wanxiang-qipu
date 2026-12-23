@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteFile } from './lib/atomic-write.mjs';
 import {
+  fetchPublicHtml,
   parseWhatsYourCombinations,
   parseWhatsYourLineups,
   parseWxqWikiLineups,
@@ -15,21 +16,6 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUTPUT = path.join(ROOT, 'site', 'dist', 'data', 'public-sources.js');
 const capturedAt = new Date().toISOString();
-
-async function fetchPublicHtml(url) {
-  let response;
-  try {
-    response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  } catch (error) {
-    throw new Error(`公开页面请求失败：${url}（${error.message}）`);
-  }
-  if (!response.ok) throw new Error(`公开页面请求失败：${response.status} ${url}`);
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.toLowerCase().includes('text/html')) {
-    throw new Error(`公开页面不是 HTML：${contentType} ${url}`);
-  }
-  return response.text();
-}
 
 const combinationsHtml = await fetchPublicHtml(PUBLIC_SOURCE_URLS.whatsYourCombinations);
 const lineupsHtml = await fetchPublicHtml(PUBLIC_SOURCE_URLS.whatsYourLineups);

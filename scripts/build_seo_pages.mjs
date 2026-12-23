@@ -62,8 +62,9 @@ if (!template.includes('<link rel="canonical" href="' + SITE + '/">')) {
 }
 
 // 按 SEO 元组生成一份 HTML（在模板上替换 head 里的 7 个字段）。
-function pageHtml(url, [title, desc], { noindex = false } = {}) {
+function pageHtml(url, [title, desc], { noindex = false, preloadComps = true } = {}) {
   let html = template;
+  if (!preloadComps) html = html.replace(/<link rel="preload" href="\/data\/comps\.json"[^>]*>\r?\n/, '');
   const sub = (re, value) => {
     if (!re.test(html)) { console.error('模板缺字段: ' + re); process.exit(1); }
     html = html.replace(re, (m) => m.replace(/(content|href)="[^"]*"/, (attr) => attr.replace(/"[^"]*"$/, '"' + esc(value) + '"')));
@@ -89,23 +90,25 @@ const write = (rel, html) => {
 };
 
 // 1) 五个固定页
+const COMPS_PAGES = new Set(['routes', 'comps', 'rules']);
 for (const p of PAGES) {
   const meta = SEO[p.key];
   if (!meta) { console.error(`seo.js 里没有 ${p.key}`); process.exit(1); }
-  write(path.join(p.path.slice(1), 'index.html'), pageHtml(SITE + p.path, meta));
+  write(path.join(p.path.slice(1), 'index.html'), pageHtml(SITE + p.path, meta, { preloadComps: COMPS_PAGES.has(p.key) }));
 }
 
 // 2) 路线详情与对局页（id 来自 plan.js，新增路线会自动带上）
 for (const r of ROUTES) {
-  write(path.join('r', r.id, 'index.html'), pageHtml(`${SITE}/r/${r.id}`, routeSeo(r.name)));
+  write(path.join('r', r.id, 'index.html'), pageHtml(`${SITE}/r/${r.id}`, routeSeo(r.name), { preloadComps: true }));
   write(path.join('play', r.id, 'index.html'), pageHtml(
     `${SITE}/play/${r.id}`,
     playSeo(r.name),
+    { preloadComps: false },
   ));
 }
 
 // 3) 404：不索引、不带 canonical，交给 Vercel 的 404.html 约定（返回 404 状态码）
-write('404.html', pageHtml(SITE + '/', SEO.miss, { noindex: true }).replace(/ ?<link rel="canonical"[^>]*>/, ''));
+write('404.html', pageHtml(SITE + '/', SEO.miss, { noindex: true, preloadComps: false }).replace(/ ?<link rel="canonical"[^>]*>/, ''));
 
 // 4) sitemap：只列规范地址，不列 404
 const urls = [

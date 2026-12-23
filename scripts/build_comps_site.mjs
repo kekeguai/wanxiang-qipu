@@ -152,7 +152,6 @@ for (const r of comps.records || []) {
     code: r.lineupCode,
     name: cleanName(r.name),
     rosterKey: rosterKeyOf(r.heroList, tag),
-    col: Array.isArray(r.column) ? r.column : [],
     preset: !!r.isPreset,
     heroes,
     lords,

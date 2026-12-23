@@ -429,3 +429,47 @@ export const PUBLIC_SOURCE_URLS = Object.freeze({
   wxqWikiLineups: WXQ_WIKI_LINEUPS,
   wxqWikiTier: WXQ_WIKI_TIER,
 });
+
+const DEFAULT_FETCH_ATTEMPTS = 3;
+const DEFAULT_RETRY_DELAYS = [2000, 5000];
+
+export async function fetchPublicHtml(
+  url,
+  {
+    fetchImpl = fetch,
+    timeoutMs = 60_000,
+    attempts = DEFAULT_FETCH_ATTEMPTS,
+    retryDelays = DEFAULT_RETRY_DELAYS,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = {},
+) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    let response;
+    try {
+      response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+    } catch (error) {
+      if (attempt < attempts) {
+        const delay = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 0;
+        if (delay > 0) await sleep(delay);
+        continue;
+      }
+      throw new Error(`公开页面请求失败：${url}（${error.message}）`);
+    }
+    if (!response.ok) throw new Error(`公开页面请求失败：${response.status} ${url}`);
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('text/html')) {
+      throw new Error(`公开页面不是 HTML：${contentType} ${url}`);
+    }
+    try {
+      return await response.text();
+    } catch (error) {
+      if (attempt < attempts) {
+        const delay = retryDelays[Math.min(attempt - 1, retryDelays.length - 1)] ?? 0;
+        if (delay > 0) await sleep(delay);
+        continue;
+      }
+      throw new Error(`公开页面读取失败：${url}（${error.message}）`);
+    }
+  }
+  throw new Error(`公开页面请求失败：${url}`);
+}

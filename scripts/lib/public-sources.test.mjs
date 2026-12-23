@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { parseWhatsYourCombinations, parseWhatsYourLineups, parseWxqWikiLineups } from './public-sources.mjs';
+import { fetchPublicHtml, parseWhatsYourCombinations, parseWhatsYourLineups, parseWxqWikiLineups } from './public-sources.mjs';
 
 function rankingDocument(content, count, segment = 'king-1000') {
   const windows = {
@@ -225,4 +225,69 @@ test('keeps the existing output unchanged when a wiki lineup card is missing req
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /缺少名称、适配棋手或阵容成员/);
   assert.deepEqual(readFileSync(outputUrl), before);
+});
+
+test('fetchPublicHtml retries transient transport errors with backoff and succeeds', async () => {
+  const sleeps = [];
+  let calls = 0;
+  const html = await fetchPublicHtml('https://whatsyour.fun/rankings/lineups', {
+    retryDelays: [2000, 5000],
+    sleep: async (ms) => { sleeps.push(ms); },
+    fetchImpl: async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError('fetch failed');
+      if (calls === 2) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+          text: async () => { throw new Error('socket closed'); },
+        };
+      }
+      return new Response('<html><body>ok</body></html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    },
+  });
+  assert.equal(html, '<html><body>ok</body></html>');
+  assert.equal(calls, 3);
+  assert.deepEqual(sleeps, [2000, 5000]);
+});
+
+test('fetchPublicHtml never retries HTTP error statuses or non-HTML responses', async () => {
+  for (const response of [
+    new Response('blocked', { status: 403, headers: { 'content-type': 'text/html' } }),
+    new Response('rate limited', { status: 429, headers: { 'content-type': 'text/html' } }),
+    new Response('server error', { status: 502, headers: { 'content-type': 'text/html' } }),
+    new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }),
+  ]) {
+    let calls = 0;
+    const sleeps = [];
+    await assert.rejects(
+      () => fetchPublicHtml('https://whatsyour.fun/rankings/lineups', {
+        sleep: async (ms) => { sleeps.push(ms); },
+        fetchImpl: async () => { calls += 1; return response; },
+      }),
+      /公开页面/,
+    );
+    assert.equal(calls, 1);
+    assert.deepEqual(sleeps, []);
+  }
+});
+
+test('fetchPublicHtml fails after exhausting transient retry attempts', async () => {
+  let calls = 0;
+  const sleeps = [];
+  await assert.rejects(
+    () => fetchPublicHtml('https://wxqwiki.com/lineups', {
+      attempts: 3,
+      retryDelays: [100, 200],
+      sleep: async (ms) => { sleeps.push(ms); },
+      fetchImpl: async () => { calls += 1; throw new Error('TLS handshake timed out'); },
+    }),
+    /公开页面请求失败.*TLS handshake timed out/,
+  );
+  assert.equal(calls, 3);
+  assert.deepEqual(sleeps, [100, 200]);
 });
