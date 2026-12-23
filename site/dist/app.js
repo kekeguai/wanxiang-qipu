@@ -1215,6 +1215,7 @@ function render(o = {}) {
   const { parts, q } = parse();
   const [a, b] = parts;
   const key = `${a || ''}/${b || ''}`;
+  const first = !lastKey;
   const same = key === lastKey;
   lastKey = key;
   document.body.classList.toggle('playing', a === 'play');
@@ -1240,7 +1241,7 @@ function render(o = {}) {
     reveal();
     setSeo(...seoFor(a, b));
   };
-  if (!RM && !o.step && document.startViewTransition && !same) document.startViewTransition(swap);
+  if (!RM && !o.step && !first && document.startViewTransition && !same) document.startViewTransition(swap);
   else swap();
   if (o.step && !RM) $$('#pstage > *').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateX(18px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 35, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
 }
