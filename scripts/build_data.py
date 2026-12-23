@@ -9,7 +9,7 @@ Usage: python3 scripts/build_data.py (--fetch | --raw <snapshot-dir>)
 site/dist/assets/c/ 里已有同名 webp 的卡图不再下载。卡图下不来时不写空路径：沿用旧 cards.json 里同一张卡
 同一字段的非空旧值；没有旧值，或官方 CDN 回 403/429，就以非零退出码退出，不写 cards.json。
 """
-import datetime, hashlib, html, json, os, re, shutil, sys, urllib.error, urllib.request
+import datetime, hashlib, html, http.client, json, os, re, shutil, ssl, sys, time, urllib.error, urllib.request
 from pathlib import Path
 from antibot import AntiBotError, read_url
 
@@ -20,9 +20,37 @@ WEBP = ROOT / 'site' / 'dist' / 'assets' / 'c'  # build_assets_v5.py 转好的 w
 OUT = ROOT / 'site' / 'dist' / 'data' / 'cards.json'
 ENDPOINTS = {1: 'heroCards', 2: 'effectCards', 4: 'equipCards', 8: 'talentCards', 16: 'lords'}
 URL = 'https://game.gtimg.cn/images/amside/ide_timer/589094_oscard_new_{}.js'
+FETCH_ATTEMPTS = 3
+FETCH_RETRY_DELAYS = (2, 5)
 
 
-def fetch_raw():
+def _is_transient_fetch_error(error):
+    if isinstance(error, (AntiBotError, urllib.error.HTTPError)):
+        return False
+    return isinstance(error, (
+        urllib.error.URLError,
+        TimeoutError,
+        ConnectionError,
+        http.client.HTTPException,
+        ssl.SSLError,
+    ))
+
+
+def fetch_endpoint(url, timeout=30, attempts=FETCH_ATTEMPTS, retry_delays=FETCH_RETRY_DELAYS, sleep=time.sleep):
+    for attempt in range(1, attempts + 1):
+        try:
+            return read_url(url, timeout=timeout, headers={'User-Agent': 'Mozilla/5.0'})
+        except AntiBotError:
+            raise
+        except Exception as error:
+            if not _is_transient_fetch_error(error) or attempt >= attempts:
+                raise
+            delay = retry_delays[min(attempt - 1, len(retry_delays) - 1)] if retry_delays else 0
+            if delay > 0:
+                sleep(delay)
+
+
+def fetch_raw(sleep=time.sleep):
     global RAW
     target = ROOT / 'research' / ('raw-' + datetime.date.today().strftime('%Y%m%d'))
     if target.exists():
@@ -33,7 +61,7 @@ def fetch_raw():
         for n in ENDPOINTS:
             url = URL.format(n)
             try:
-                body = read_url(url, timeout=30, headers={'User-Agent': 'Mozilla/5.0'})
+                body = fetch_endpoint(url, timeout=30, sleep=sleep)
             except AntiBotError as e:
                 raise SystemExit(str(e))
             (temp / f'oscard_{n}.js').write_bytes(body)

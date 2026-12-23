@@ -3,7 +3,7 @@
 The builder runs under a temporary ROOT and all HTTP reads are mocked; the repository's
 cards.json and official endpoints are never touched.
 """
-import datetime, hashlib, importlib, io, json, runpy, shutil, sys, tempfile, unittest, urllib.error
+import datetime, hashlib, http.client, importlib, io, json, runpy, shutil, ssl, sys, tempfile, unittest, urllib.error
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -249,6 +249,88 @@ class BuildData(Env):
         self.assertFalse((self.root / f'research/raw-{today}').exists())
         self.assertEqual(list((self.root / 'research').glob('raw-*.tmp-*')), [])
         self.assertEqual(self.urlopen.call_count, len(ENDPOINTS))
+
+    def test_fetch_raw_retries_transient_transport_errors_and_publishes(self):
+        self.fresh()
+        module = importlib.util.spec_from_file_location(
+            'isolated_build_data_retry_success', self.root / 'scripts/build_data.py')
+        mod = importlib.util.module_from_spec(module)
+        module.loader.exec_module(mod)
+        mod.ROOT = self.root
+        responses = [
+            urllib.error.URLError(ssl.SSLError('The handshake operation timed out')),
+            io.BytesIO(json.dumps({ENDPOINTS[1]: self.payloads[1]}).encode('utf-8')),
+            http.client.RemoteDisconnected('Remote end closed connection without response'),
+            TimeoutError('timed out'),
+            io.BytesIO(json.dumps({ENDPOINTS[2]: self.payloads[2]}).encode('utf-8')),
+            io.BytesIO(json.dumps({ENDPOINTS[4]: self.payloads[4]}).encode('utf-8')),
+            io.BytesIO(json.dumps({ENDPOINTS[8]: self.payloads[8]}).encode('utf-8')),
+            io.BytesIO(json.dumps({ENDPOINTS[16]: self.payloads[16]}).encode('utf-8')),
+        ]
+        self.urlopen.side_effect = responses
+        sleeps = []
+        mod.fetch_raw(sleep=sleeps.append)
+
+        today = datetime.date.today().strftime('%Y%m%d')
+        target = self.root / f'research/raw-{today}'
+        self.assertTrue(target.is_dir())
+        self.assertEqual(mod.RAW, target)
+        self.assertEqual(self.urlopen.call_count, len(responses))
+        self.assertEqual(sleeps, [2, 2, 5])
+
+    def test_fetch_raw_transient_failure_exhausted_cleans_temporary_snapshot(self):
+        self.fresh()
+        spec = importlib.util.spec_from_file_location(
+            'isolated_build_data_retry_exhausted', self.root / 'scripts/build_data.py')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.ROOT = self.root
+        self.urlopen.side_effect = urllib.error.URLError(ssl.SSLError('The handshake operation timed out'))
+        sleeps = []
+
+        with self.assertRaises(urllib.error.URLError):
+            mod.fetch_raw(sleep=sleeps.append)
+
+        today = datetime.date.today().strftime('%Y%m%d')
+        self.assertFalse((self.root / f'research/raw-{today}').exists())
+        self.assertEqual(list((self.root / 'research').glob('raw-*.tmp-*')), [])
+        self.assertEqual(self.urlopen.call_count, mod.FETCH_ATTEMPTS)
+        self.assertEqual(sleeps, [2, 5])
+
+    def test_fetch_raw_does_not_retry_http_error_or_subsequent_antibot_refusal(self):
+        for seq, expected_exc, expected_calls, expected_sleeps in (
+            (
+                [urllib.error.HTTPError('https://game.gtimg.cn/', 502, 'Bad Gateway', None, io.BytesIO(b'bad gateway'))],
+                urllib.error.HTTPError,
+                1,
+                [],
+            ),
+            (
+                [
+                    urllib.error.URLError(ssl.SSLError('The handshake operation timed out')),
+                    urllib.error.HTTPError('https://game.gtimg.cn/', 429, 'Too Many Requests', None, io.BytesIO(b'limit')),
+                ],
+                SystemExit,
+                2,
+                [2],
+            ),
+        ):
+            with self.subTest(expected_exc=expected_exc.__name__):
+                self.fresh()
+                spec = importlib.util.spec_from_file_location(
+                    'isolated_build_data_no_retry', self.root / 'scripts/build_data.py')
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                mod.ROOT = self.root
+                self.urlopen.side_effect = seq
+                sleeps = []
+                with self.assertRaises(expected_exc):
+                    mod.fetch_raw(sleep=sleeps.append)
+                self.assertEqual(self.urlopen.call_count, expected_calls)
+                self.assertEqual(sleeps, expected_sleeps)
+                today = datetime.date.today().strftime('%Y%m%d')
+                self.assertFalse((self.root / f'research/raw-{today}').exists())
+                self.assertEqual(list((self.root / 'research').glob('raw-*.tmp-*')), [])
 
     def test_keep_old_value_for_every_required_section(self):
         self.fresh(err=urllib.error.URLError('timed out'))
