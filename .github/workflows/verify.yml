@@ -23,7 +23,7 @@ jobs:
       - name: data/ 数据校验
         run: node scripts/validate.mjs
       - name: 公开来源解析与路线匹配回归
-        run: node --test scripts/lib/public-sources.test.mjs scripts/lib/public-matches.test.mjs
+        run: node --test scripts/lib/public-sources.test.mjs scripts/lib/public-matches.test.mjs scripts/lib/datawxq-snapshot.test.mjs
       - name: 自动更新真实变更判定回归
         run: node --test scripts/check_real_diff.test.mjs
       - name: 数据完整性

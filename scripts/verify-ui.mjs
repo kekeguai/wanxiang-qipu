@@ -17,6 +17,7 @@ const cardsSorted = [...cardsLords].sort((a, b) => a.localeCompare(b, 'zh-Hans-C
 const { FACTS } = await import(pathToFileURL(path.join(DIST, 'data/facts.js')).href);
 const { ROUTES } = await import(pathToFileURL(path.join(DIST, 'data/plan.js')).href);
 const { PUBLIC_SOURCES } = await import(pathToFileURL(path.join(DIST, 'data/public-sources.js')).href);
+const { LIVE_STATS } = await import(pathToFileURL(path.join(DIST, 'data/datawxq-snapshot.js')).href);
 const { routeCombinations, bestRouteCombination, publicLineupActions, publicLineupStats } = await import(pathToFileURL(path.join(DIST, 'data/public-matches.js')).href);
 // 阵容榜的样本数/更新日期断言要和站点渲染同源，否则就是对着自己断言，永远绿（issue #21）。
 const compsData = JSON.parse(readFileSync(path.join(DIST, 'data/comps.json'), 'utf8'));
@@ -333,6 +334,7 @@ check('开局：备选 3 条', await ev(`document.querySelectorAll('#ans .alt').
 check('开局：开始对局带上棋手', (await ev(`document.querySelector('#ans .btn.go').getAttribute('href')`)).includes('/play/kaituan?lord='));
 check('开局：十套路线不再按旧版统计分档', await ev(`document.querySelectorAll('.rgrid .rt').length === 10 && document.querySelectorAll('.tgroup').length === 0`));
 await checkPublicSources('开局');
+check('开局：最新实测热门阵容展示前 6 套峰值数据与三神装', await ev(`(() => { const s = document.querySelector('#live-popular'); return !!s && s.querySelectorAll('.live-cp').length === 6 && s.textContent.includes(${JSON.stringify(LIVE_STATS.meta.peak.snapshotDate)}) && s.querySelectorAll('.cp-gear .sm-item').length >= 6; })()`));
 check('开局：手机无横向溢出', await noOverflow());
 // 我的棋手
 await ev(`document.querySelector('[data-owned]').click()`); await sleep(300);
@@ -368,6 +370,7 @@ check('路线：卡图已加载', await ev(`(async () => { document.querySelecto
 check('路线：转型链接', await ev(`!!document.querySelector('.pv a[href="/r/mulan"]')`));
 check('路线：手机无横向溢出', await noOverflow());
 check('路线：历史 S2 样本不冒充当前路线表现', await ev(`document.querySelector('#route-s2-context .rs2note')?.textContent.includes('不代表完整路线表现')`));
+check('路线：最新实测对照保留快照日期并按主核筛出', await ev(`(() => { const s = document.querySelector('#route-live-context'); return !!s && s.textContent.includes(${JSON.stringify(LIVE_STATS.meta.peak.snapshotDate)}) && s.textContent.includes('不代表完整路线表现'); })()`));
 async function checkRouteS2Context(route) {
   const records = compsData.currentSeason.records;
   const expected = records.filter((x) => x.heroes.includes(route.carry)).sort((a, b) => b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en'));
@@ -431,8 +434,12 @@ check('对局：手机无横向溢出', await noOverflow());
 await go('/lords');
 const publicMatchedLords = new Set(ROUTES.flatMap((route) => routeCombinations(route, PUBLIC_SOURCES).map((row) => row.lord)));
 check('棋手：官方卡池全量名单按名称显示公开组合', JSON.stringify(await ev(`[...document.querySelectorAll('.lc')].map(b => b.dataset.lord)`)) === JSON.stringify(cardsSorted));
+check('棋手：全量 22 位棋手显示巅峰赛 7 日全对局实测场次与名次', await ev(`(() => { const cards = [...document.querySelectorAll('.lc-overall')]; return cards.length === ${LIVE_STATS.commanders.length} && cards.every((el) => /平均第\\d\\.\\d{2}名/.test(el.textContent) && /[\\d,]+ 局/.test(el.textContent)); })()`));
 check('棋手：无匹配组合的卡片明确说明', await ev(`[...document.querySelectorAll('.lc')].filter(b => !${JSON.stringify([...publicMatchedLords])}.includes(b.dataset.lord)).every(b => b.textContent.includes('没有匹配到完整路线组合'))`));
 check('棋手：官方立绘已加载', await ev(`(async () => { const i = document.querySelector('.lc img'); await Promise.race([i.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); return i.naturalWidth > 200; })()`));
+await ev(`document.querySelector('.lc[data-lord="嬴律"]').click()`); await sleep(350);
+check('棋手抽屉：同时展示巅峰赛全对局实测标尺与公开组合', await ev(`(() => { const p = document.querySelector('#panel'); return document.querySelector('#sheet').open && p.textContent.includes('巅峰赛全对局表现') && p.textContent.includes(${JSON.stringify(LIVE_STATS.meta.commanders.snapshotDate)}); })()`) && await noSourceLabels());
+await ev(`document.querySelector('#sheet').close()`);
 await go('/cards');
 check('查牌：英雄数量与现役卡池一致', await ev(`document.querySelectorAll('#cgrid .cd').length`) === cardsData.heroes.length);
 const factions = [...new Set(cardsData.heroes.map((h) => h.faction).filter(Boolean))];
@@ -491,6 +498,27 @@ const lordOptions = await ev(`[...document.querySelectorAll('#comp-lord option')
 check('阵容：棋手筛选包含公开榜关联的全部棋手', publicLords.every((name) => lordOptions.includes(name)));
 const visiblePublicCounts = () => ev("(() => ({ current: [...document.querySelectorAll('#public-popular .public-lineup')].filter(x => !x.hidden).length, wiki: [...document.querySelectorAll('#wiki-lineups .wiki-lineup')].filter(x => !x.hidden).length }))()");
 check('阵容：公开榜和知识库全量可见', JSON.stringify(await visiblePublicCounts()) === JSON.stringify({ current: publicLineupRecords.length, wiki: wikiLineupRecords.length }));
+check('阵容：最新实测阵容默认展示巅峰赛并可切换万象大赛与全部模式', await ev(`(() => {
+  const vis = () => [...document.querySelectorAll('#live-comps [data-live-item]')].filter((el) => !el.hidden).length;
+  const peakN = vis();
+  document.querySelector('#live-mode-tabs [data-live-mode="grandPrix"]').click();
+  const gpN = vis();
+  document.querySelector('#live-mode-tabs [data-live-mode="all"]').click();
+  const allN = vis();
+  document.querySelector('#live-mode-tabs [data-live-mode="peak"]').click();
+  return peakN === ${LIVE_STATS.peak.length} && gpN === ${LIVE_STATS.grandPrix.length} && allN === ${LIVE_STATS.peak.length + LIVE_STATS.grandPrix.length};
+})()`));
+check('阵容：实测阵容变阵按需渲染，展开后显示组内占比与换人', await ev(`(() => {
+  const d = document.querySelector('#live-comps details.cpv');
+  if (!d || d.querySelector('li') || !('lazyVariants' in d.dataset)) return false;
+  d.open = true;
+  d.dispatchEvent(new Event('toggle'));
+  const li = d.querySelector('li');
+  return !!li && !('lazyVariants' in d.dataset) && li.textContent.includes('阵容组内占比') && li.textContent.includes('局');
+})()`));
+await ev(`document.querySelector('#live-comps .cp-gear .sm-item')?.click()`); await sleep(350);
+check('阵容：实测推荐三神装可点击打开装备查牌抽屉', await ev(`document.querySelector('#sheet').open && !!document.querySelector('#panel h2')?.textContent.trim()`));
+await ev(`document.querySelector('#sheet').close()`);
 await checkLineupActions('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
 await checkLineupActions('阵容页社区榜', '#wiki-lineups .wiki-lineup', wikiLineupRecords);
 await checkLineupStats('阵容页公开榜', '#public-popular .public-lineup', publicLineupRows);
