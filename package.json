@@ -9,8 +9,9 @@
   },
   "scripts": {
     "serve": "node scripts/serve.mjs",
-    "test": "node --test scripts/lib/path-containment.test.mjs scripts/lib/public-sources.test.mjs scripts/lib/public-matches.test.mjs scripts/check_real_diff.test.mjs && node scripts/verify-site.mjs && node scripts/verify-ui.mjs && node copilot/test/run.mjs --replay",
+    "test": "node --test scripts/lib/path-containment.test.mjs scripts/lib/public-sources.test.mjs scripts/lib/public-matches.test.mjs scripts/lib/datawxq-snapshot.test.mjs scripts/check_real_diff.test.mjs && node scripts/verify-site.mjs && node scripts/verify-ui.mjs && node copilot/test/run.mjs --replay",
     "update:public": "node scripts/update_public_sources.mjs",
+    "import:datawxq": "node scripts/import_datawxq.mjs",
     "test:s2": "node --test scripts/lib/s2-comps.test.mjs",
     "test:invariants": "node scripts/lib/variant-invariants.test.mjs",
     "test:antibot": "node scripts/antibot.test.mjs",

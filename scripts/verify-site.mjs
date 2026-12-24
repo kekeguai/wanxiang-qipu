@@ -14,6 +14,7 @@ const load = (p) => import(pathToFileURL(p).href);
 const { STAGES, BANS, ROUTES, TRAPS, RULES } = await load(path.join(D, 'data/plan.js'));
 const { FACTS } = await load(path.join(D, 'data/facts.js'));
 const { PUBLIC_SOURCES } = await load(path.join(D, 'data/public-sources.js'));
+const { LIVE_STATS } = await load(path.join(D, 'data/datawxq-snapshot.js'));
 const { ICONS } = await load(path.join(D, 'data/icons.js'));
 const cards = JSON.parse(readFileSync(path.join(D, 'data/cards.json')));
 const art = JSON.parse(readFileSync(path.join(D, 'data/art.json')));
@@ -97,6 +98,31 @@ for (const row of PUBLIC_SOURCES.whatsYour?.combinations || []) {
 ok(/^\d{4}-\d{2}-\d{2}$/.test(wxqWiki?.snapshotDate || '') && wxqWiki?.lineupCount > 0, '万象棋知识库榜单元数据');
 ok(PUBLIC_SOURCES.wxqWiki?.lineups?.length === wxqWiki?.collectedLineupCount && wxqWiki.collectedLineupCount > 0, '万象棋知识库公开条目数量');
 for (const row of PUBLIC_SOURCES.wxqWiki?.lineups || []) ok(row.key && row.name && row.uses >= 0 && row.heroes.length > 0 && /^https:\/\//.test(row.url), `万象棋知识库公开条目不完整 ${row.key}`);
+// 实测对局快照（datawxq-snapshot.js）：棋手全对局 + 巅峰赛 / 万象大赛阵容组与三神装校验
+const liveLordNames = new Set(cards.lords.map((l) => l.name));
+const liveSpecialHeroes = new Set(['王维', '始祖熊灵']);
+ok(/^\d{4}-\d{2}-\d{2}$/.test(LIVE_STATS.meta?.commanders?.snapshotDate || ''), '实测棋手榜快照日期');
+ok(LIVE_STATS.commanders?.length === cards.lords.length, `实测棋手数 ${LIVE_STATS.commanders?.length} != 卡池 ${cards.lords.length}`);
+for (const c of LIVE_STATS.commanders || []) {
+  ok(liveLordNames.has(c.name) && Number.isInteger(c.count) && c.count > 0 && c.avg >= 1 && c.avg <= 6 && c.first >= 0 && c.first <= c.top3 && c.top3 <= 1, `实测棋手异常 ${c.name}`);
+}
+for (const [modeKey, expectedMode] of [['peak', '巅峰赛'], ['grandPrix', '万象大赛']]) {
+  const meta = LIVE_STATS.meta?.[modeKey];
+  const rows = LIVE_STATS[modeKey] || [];
+  ok(meta?.mode === expectedMode && /^\d{4}-\d{2}-\d{2}$/.test(meta?.snapshotDate || '') && rows.length > 0 && rows.length === meta?.collectedCount, `实测 ${expectedMode} 元数据异常`);
+  for (const row of rows) {
+    ok(row.key && row.heroes?.length > 0 && row.heroes.every((h) => heroNames.has(h)), `实测 ${expectedMode} 英雄不在现役卡池 ${row.key}`);
+    ok(Number.isInteger(row.count) && row.count > 0 && row.avg >= 1 && row.avg <= 6 && row.first >= 0 && row.first <= row.top3 && row.top3 <= 1, `实测 ${expectedMode} 统计越界 ${row.key}`);
+    for (const cmd of row.commanders || []) ok(liveLordNames.has(cmd.name) && Number.isInteger(cmd.count) && cmd.count > 0, `实测 ${expectedMode} 棋手异常 ${row.key} ${cmd.name}`);
+    for (const g of row.gear || []) ok(heroNames.has(g.hero) && g.items?.length > 0 && g.items.every((it) => equipmentNames.has(it)), `实测 ${expectedMode} 推荐装备异常 ${row.key} ${g.hero}`);
+    if (Array.isArray(row.vars)) {
+      for (const v of row.vars) {
+        ok(v.add.length + v.rem.length >= 1 && Number.isInteger(v.n) && v.n > 0 && v.m >= 1 && v.m <= 6, `实测 ${expectedMode} 变阵异常 ${row.key}`);
+        for (const h of [...v.add, ...v.rem]) ok(heroNames.has(h) || liveSpecialHeroes.has(h), `实测 ${expectedMode} 变阵英雄未知 ${row.key} ${h}`);
+      }
+    } else ok(row.vars === null, `实测 ${expectedMode} vars 类型异常 ${row.key}`);
+  }
+}
 for (const p of ['index.html', 'app.js', 'app.css', 'glass.js', 'fonts/shuhei.woff2', 'assets/og.jpg', 'assets/icon.svg', 'robots.txt', 'sitemap.xml']) file(p);
 
 // 阵容页数据（scripts/build_comps_site.mjs 生成）：结构、外键、meta 计数、体积。

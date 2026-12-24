@@ -1,0 +1,305 @@
+// 校验并构建 datawxq 实测快照（巅峰赛棋手榜、巅峰赛/万象大赛阵容统计、主核推荐三神装与变阵详情）。
+// 所有英雄、棋手、装备 ID 均严格对照 site/dist/data/cards.json 校验；未映射的内部装备 ID 静默跳过，绝不编造名字。
+// 特殊变阵英雄 ID（仅在官方天赋关联卡中出现）沿用 s2-comps.mjs 的官方天赋证据表。
+import { deriveVariantDiff, lineupKeyOf } from './variant-roster.mjs';
+
+const fail = (ok, message) => {
+  if (!ok) throw new Error(`datawxq 快照校验失败：${message}`);
+};
+
+const isoDateTime = (value) =>
+  typeof value === 'string' &&
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) &&
+  Number.isFinite(Date.parse(value));
+
+const positiveInt = (value) => Number.isSafeInteger(value) && value > 0;
+const ratio = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
+const placement = (value) => Number.isFinite(value) && value >= 1 && value <= 6;
+const round = (value, digits = 4) => Number(value.toFixed(digits));
+
+// 与 scripts/lib/s2-comps.mjs 共享同一套官方天赋关联卡证据，只允许出现在变阵中，不能出现在主阵容中。
+const OFFICIAL_TALENT_VARIANTS = new Map([
+  ['1381', { name: '王维', talentId: '636224' }],
+  ['31191', { name: '始祖熊灵', talentId: '636507' }],
+]);
+
+const TIME_DAYS = {
+  '最近 24 小时': 1,
+  '最近 2 天': 2,
+  '最近 3 天': 3,
+  '最近 5 天': 5,
+  '最近 7 天': 7,
+};
+
+function parseWindowDays(label) {
+  const days = TIME_DAYS[String(label || '').trim()];
+  fail(positiveInt(days), `无法识别时间范围：${label}`);
+  return days;
+}
+
+function parseMinimumCount(label) {
+  const match = String(label || '').match(/(\d+)/);
+  fail(!!match, `无法识别最小场次：${label}`);
+  const value = Number(match[1]);
+  fail(positiveInt(value), `最小场次无效：${label}`);
+  return value;
+}
+
+function buildDictionaries(cards) {
+  const heroes = new Map((cards.heroes || []).map((h) => [String(h.id), h.name]));
+  const lords = new Map((cards.lords || []).map((l) => [String(l.id), l.name]));
+  const equipment = new Map((cards.equipment || []).map((e) => [String(e.id), e.name]));
+  const talents = new Map((cards.talents || []).map((t) => [String(t.id), t]));
+  const variantHeroes = new Map(heroes);
+  for (const [id, proof] of OFFICIAL_TALENT_VARIANTS) {
+    const talent = talents.get(proof.talentId);
+    if (talent?.rel?.some((card) => card.name === proof.name)) {
+      variantHeroes.set(id, proof.name);
+    }
+  }
+  return { heroes, lords, equipment, variantHeroes };
+}
+
+function extractVersion(shapeMeta, explicitVersion) {
+  if (explicitVersion) {
+    fail(/^v\d{6}$/.test(explicitVersion), `版本号格式无效：${explicitVersion}`);
+    return explicitVersion;
+  }
+  if (shapeMeta && typeof shapeMeta === 'object') {
+    for (const key of Object.keys(shapeMeta)) {
+      const match = key.match(/[?&]version=(v\d{6})\b/);
+      if (match) return match[1];
+    }
+  }
+  return null;
+}
+
+function normalizeCommanders(payload, dict) {
+  fail(payload && typeof payload === 'object', '缺少 meta_commanders.json');
+  fail(isoDateTime(payload.capturedAt), '棋手榜缺少有效 capturedAt');
+  const mode = String(payload.filters?.game || '').trim();
+  fail(mode === '巅峰赛' || mode === '万象大赛' || mode === '钻石狂潮', `棋手榜模式无效：${mode}`);
+  const windowDays = parseWindowDays(payload.filters?.time);
+  const rows = payload.commanders;
+  fail(Array.isArray(rows) && rows.length > 0, '棋手榜数据为空');
+
+  const seen = new Set();
+  const commanders = rows.map((row) => {
+    const id = String(row?.id ?? '');
+    const officialName = dict.lords.get(id);
+    fail(!!officialName, `棋手榜出现未知棋手 ID：${id} (${row?.name || ''})`);
+    fail(!seen.has(id), `棋手榜存在重复棋手 ID：${id}`);
+    seen.add(id);
+    fail(positiveInt(row.count), `棋手 ${officialName} 场次无效：${row.count}`);
+    fail(placement(row.avgPlacement), `棋手 ${officialName} 平均名次越界：${row.avgPlacement}`);
+    fail(ratio(row.firstRate) && ratio(row.top3Rate) && row.firstRate <= row.top3Rate, `棋手 ${officialName} 胜率字段无效`);
+    return {
+      id,
+      name: officialName,
+      count: row.count,
+      avg: round(row.avgPlacement, 4),
+      first: round(row.firstRate, 4),
+      top3: round(row.top3Rate, 4),
+    };
+  });
+  commanders.sort((a, b) => a.avg - b.avg || b.count - a.count || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+  return {
+    meta: {
+      mode,
+      windowDays,
+      capturedAt: payload.capturedAt,
+      snapshotDate: payload.capturedAt.slice(0, 10),
+      count: commanders.length,
+      totalGames: commanders.reduce((sum, item) => sum + item.count, 0),
+    },
+    commanders,
+  };
+}
+
+function normalizeGear(recommendedUnits, heroIdSet, dict) {
+  if (!Array.isArray(recommendedUnits)) return [];
+  const out = [];
+  for (const unit of recommendedUnits) {
+    if (!unit || unit.recommendationType === 'none') continue;
+    const heroId = String(unit.heroId ?? '');
+    const hero = dict.heroes.get(heroId);
+    if (!hero || !heroIdSet.has(heroId)) continue;
+    const items = [];
+    for (const rawId of unit.itemIds || []) {
+      const name = dict.equipment.get(String(rawId));
+      if (name && !items.includes(name)) items.push(name);
+    }
+    if (!items.length) continue;
+    out.push({
+      hero,
+      items,
+      threeItemRate: ratio(unit.threeItemRate) ? round(unit.threeItemRate, 4) : null,
+      awakenedRate: ratio(unit.awakenedRate) ? round(unit.awakenedRate, 4) : null,
+      avgLevel: Number.isFinite(unit.avgLevel) && unit.avgLevel > 0 ? Math.round(unit.avgLevel) : null,
+    });
+    if (out.length >= 2) break;
+  }
+  return out;
+}
+
+function normalizeVariants(detailLineup, parentIds, dict) {
+  fail(Array.isArray(detailLineup.variants), `${detailLineup.lineupKey} 缺少 variants 数组`);
+  fail(positiveInt(detailLineup.count), `${detailLineup.lineupKey} 详情场次无效`);
+  const seen = new Set();
+  const vars = [];
+  for (const variant of detailLineup.variants) {
+    const heroIds = (variant.heroes || []).map((h) => String(h?.id ?? ''));
+    fail(heroIds.length > 0 && new Set(heroIds).size === heroIds.length, `${detailLineup.lineupKey} 变阵英雄 ID 重复或为空`);
+    fail(heroIds.every((id) => dict.variantHeroes.has(id)), `${detailLineup.lineupKey} 变阵出现未收录英雄 ID：${heroIds.find((id) => !dict.variantHeroes.has(id))}`);
+    const vKey = lineupKeyOf(heroIds);
+    fail(vKey === variant.lineupKey, `${detailLineup.lineupKey} 变阵键不匹配：${variant.lineupKey}`);
+    fail(!seen.has(vKey), `${detailLineup.lineupKey} 变阵键重复：${vKey}`);
+    seen.add(vKey);
+
+    const diff = deriveVariantDiff(parentIds, heroIds);
+    fail(diff.added.length + diff.removed.length > 0, `${detailLineup.lineupKey} 变阵 ${vKey} 无换人`);
+    const reportedAdd = (variant.addedHeroes || []).map((h) => String(h?.id ?? ''));
+    const reportedRem = (variant.removedHeroes || []).map((h) => String(h?.id ?? ''));
+    fail(
+      lineupKeyOf(reportedAdd) === lineupKeyOf(diff.added) &&
+      lineupKeyOf(reportedRem) === lineupKeyOf(diff.removed),
+      `${detailLineup.lineupKey} 变阵 ${vKey} 换人差异与英雄集合不一致`,
+    );
+    fail(positiveInt(variant.count) && variant.count <= detailLineup.count, `${detailLineup.lineupKey} 变阵 ${vKey} 场次异常`);
+    fail(ratio(variant.appearanceRate) && placement(variant.avgPlacement), `${detailLineup.lineupKey} 变阵 ${vKey} 统计值越界`);
+    vars.push({
+      add: diff.added.map((id) => dict.variantHeroes.get(id)),
+      rem: diff.removed.map((id) => dict.variantHeroes.get(id)),
+      n: variant.count,
+      ar: round(variant.appearanceRate, 4),
+      m: round(variant.avgPlacement, 2),
+    });
+  }
+  vars.sort((a, b) => b.n - a.n || a.m - b.m);
+  return vars;
+}
+
+function normalizeLineupSet(payload, dict, variantsPayload = null) {
+  fail(payload && typeof payload === 'object', '缺少阵容统计文件');
+  fail(isoDateTime(payload.capturedAt), '阵容统计缺少有效 capturedAt');
+  const mode = String(payload.filters?.game || '').trim();
+  fail(mode === '巅峰赛' || mode === '万象大赛' || mode === '钻石狂潮', `阵容模式无效：${mode}`);
+  const windowDays = parseWindowDays(payload.filters?.time);
+  const minimumCount = parseMinimumCount(payload.filters?.minimumCount);
+  const rows = payload.lineups;
+  fail(Array.isArray(rows) && rows.length > 0, `${mode} 阵容列表为空`);
+
+  const rawScopes = (payload.rawResponses || [])
+    .map((resp) => resp?.data?.statisticsScope)
+    .filter(Boolean);
+  const statsScope = rawScopes.length && rawScopes.every((s) => s === rawScopes[0])
+    ? rawScopes[0]
+    : 'allPlayers';
+
+  const variantByKey = new Map();
+  let variantsCapturedAt = null;
+  if (variantsPayload) {
+    const vMode = String(variantsPayload.filters?.game || '').trim();
+    const vDays = parseWindowDays(variantsPayload.filters?.time);
+    const vMin = parseMinimumCount(variantsPayload.filters?.minimumCount);
+    if (vMode === mode && vDays === windowDays && vMin === minimumCount) {
+      fail(isoDateTime(variantsPayload.capturedAt), '变阵详情缺少有效 capturedAt');
+      variantsCapturedAt = variantsPayload.capturedAt;
+      for (const detail of variantsPayload.lineups || []) {
+        fail(!variantByKey.has(detail.lineupKey), `变阵详情重复 lineupKey：${detail.lineupKey}`);
+        variantByKey.set(detail.lineupKey, detail);
+      }
+    }
+  }
+
+  const seen = new Set();
+  const lineups = rows.map((row) => {
+    const heroIds = (row.heroes || []).map((h) => String(h?.id ?? ''));
+    fail(heroIds.length > 0 && new Set(heroIds).size === heroIds.length, `${mode} 阵容英雄 ID 重复或为空`);
+    fail(heroIds.every((id) => dict.heroes.has(id)), `${mode} 阵容出现非现役英雄 ID：${heroIds.find((id) => !dict.heroes.has(id))}`);
+    const key = lineupKeyOf(heroIds);
+    fail(key === row.lineupKey, `${mode} 阵容键与英雄集合不一致：${row.lineupKey}`);
+    fail(!seen.has(key), `${mode} 阵容键重复：${key}`);
+    seen.add(key);
+
+    fail(positiveInt(row.count), `${key} 场次无效：${row.count}`);
+    fail(placement(row.avgPlacement), `${key} 平均名次越界：${row.avgPlacement}`);
+    fail(ratio(row.appearanceRate) && ratio(row.firstRate) && ratio(row.top3Rate) && row.firstRate <= row.top3Rate, `${key} 胜率或登场率越界`);
+
+    const commanders = [];
+    const seenCmds = new Set();
+    for (const cmd of row.commanders || []) {
+      const id = String(cmd?.id ?? '');
+      const name = dict.lords.get(id);
+      fail(!!name, `${key} 出现未知棋手 ID：${id}`);
+      if (seenCmds.has(id) || !positiveInt(cmd.count)) continue;
+      seenCmds.add(id);
+      commanders.push({ name, count: cmd.count });
+    }
+    commanders.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-Hans-CN'));
+
+    const heroes = heroIds.map((id) => dict.heroes.get(id));
+    const gear = normalizeGear(row.recommendedUnits, new Set(heroIds), dict);
+    const detail = variantByKey.get(key) || null;
+    const vars = detail ? normalizeVariants(detail, heroIds, dict) : null;
+
+    return {
+      key,
+      name: heroes.slice(0, 3).join(' · '),
+      heroes,
+      count: row.count,
+      avg: round(row.avgPlacement, 2),
+      first: round(row.firstRate, 4),
+      top3: round(row.top3Rate, 4),
+      appear: round(row.appearanceRate, 4),
+      variantCount: Number.isInteger(row.variantCount) && row.variantCount >= 0 ? row.variantCount : null,
+      commanders: commanders.slice(0, 4),
+      gear,
+      vars,
+    };
+  });
+  lineups.sort((a, b) => b.count - a.count || a.avg - b.avg || a.key.localeCompare(b.key, 'en'));
+
+  const variantsLineups = lineups.filter((l) => Array.isArray(l.vars));
+  return {
+    meta: {
+      mode,
+      windowDays,
+      minimumCount,
+      statsScope,
+      total: positiveInt(payload.total) ? payload.total : lineups.length,
+      collectedCount: lineups.length,
+      sampleCount: positiveInt(payload.sampleCount) ? payload.sampleCount : null,
+      capturedAt: payload.capturedAt,
+      snapshotDate: payload.capturedAt.slice(0, 10),
+      variantsLineupCount: variantsLineups.length,
+      variantsTotal: variantsLineups.reduce((sum, l) => sum + l.vars.length, 0),
+      variantsCapturedAt,
+    },
+    lineups,
+  };
+}
+
+export function buildDatawxqSnapshot({ metaCommanders, metaLineups, statsLineups, variantsDetail = null, shapeMeta = null, cards, version = null }) {
+  fail(cards && Array.isArray(cards.heroes) && Array.isArray(cards.lords) && Array.isArray(cards.equipment), '缺少有效的 cards.json');
+  const dict = buildDictionaries(cards);
+  const resolvedVersion = extractVersion(shapeMeta, version);
+  const cmd = normalizeCommanders(metaCommanders, dict);
+  const peak = normalizeLineupSet(metaLineups, dict, variantsDetail);
+  const grandPrix = normalizeLineupSet(statsLineups, dict, variantsDetail);
+  fail(peak.meta.mode === '巅峰赛', `meta_lineups.json 应为巅峰赛，实际为 ${peak.meta.mode}`);
+  fail(grandPrix.meta.mode === '万象大赛', `stats_lineups.json 应为万象大赛，实际为 ${grandPrix.meta.mode}`);
+
+  return {
+    meta: {
+      version: resolvedVersion,
+      cardSnapshot: String(cards.meta?.snapshot || ''),
+      commanders: cmd.meta,
+      peak: peak.meta,
+      grandPrix: grandPrix.meta,
+    },
+    commanders: cmd.commanders,
+    peak: peak.lineups,
+    grandPrix: grandPrix.lineups,
+  };
+}

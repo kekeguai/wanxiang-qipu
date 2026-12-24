@@ -493,6 +493,8 @@ body.playing .bar, body.playing .foot { display: none; }
 .lc .bd { padding: 14px 18px 18px; display: grid; gap: 10px; }
 .lc h3 { margin: 0; font-size: 22px; }
 .lc .rs { display: flex; flex-wrap: wrap; gap: 6px; }
+.lc-overall { display: grid; gap: 4px; padding: 8px 10px; border-radius: 12px; background: color-mix(in srgb, var(--act) 7%, var(--card2)); border: 1px solid var(--line); }
+.lc-tag { font-size: 11.5px; font-weight: 600; color: var(--ink2); letter-spacing: .02em; }
 .lc.low .pic img { filter: saturate(.6); }
 
 /* ---------- 查牌 ---------- */
@@ -566,6 +568,19 @@ body.playing .bar, body.playing .foot { display: none; }
 .cp .cphd h3 { margin: 0; font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; }
 .cp .cpls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cp .cpl { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px 0 4px; border-radius: 99px; background: var(--card2); font-size: 13.5px; }
+.cp .cpl small { font-family: var(--display); font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.cp-gear { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.cp-gear-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.cp-gear-hero { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.cp-gear-items { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.chip.sm-item { height: 24px; padding: 0 9px; font-size: 12px; color: var(--ink); background: color-mix(in srgb, var(--gold) 12%, var(--card2)); border: 1px solid var(--line); transition: border-color .18s, background .18s; }
+.chip.sm-item:hover { border-color: color-mix(in srgb, var(--gold) 55%, var(--border)); background: color-mix(in srgb, var(--gold) 20%, var(--card2)); }
+.lineup-history .cp-gear { border-top: 0; padding-top: 0; }
+#live-mode-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--card2); border: 1px solid var(--line); overflow-x: auto; max-width: 100%; }
+#live-mode-tabs button { height: 36px; padding: 0 14px; border-radius: 99px; font-size: 13.5px; color: var(--ink2); white-space: nowrap; transition: color .18s, background .18s; }
+#live-mode-tabs button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: var(--shadow); }
+.live-route-row .rs2name b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.live-route-row .rs2name .chip { height: 22px; padding: 0 8px; font-size: 11.5px; font-weight: 600; }
 .cp .cpl img { width: 22px; height: 22px; border-radius: 99px; object-fit: cover; background: var(--bg2); }
 .cp .chs { display: flex; flex-wrap: wrap; gap: 6px; }
 .cp .chi { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 99px; background: var(--card2); font-size: 13px; color: var(--ink2); }
