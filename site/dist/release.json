@@ -1,5 +1,5 @@
 {
- "release": "20261225-011708",
+ "release": "20261225-214643",
  "files": {
   "404.html": "3a7ba0553eb203e66559a7e259a7d66c0a4dcfaf459c1fc1e2e3da225e783466",
   "app.css": "8512d96dc5fcf16b02344a71d85aa1d10a146fc623914a27ab7d4b9f5326e403",
@@ -1029,7 +1029,7 @@
   "data/art.json": "536da7c60a451673921800a390f264e6a7e5b10a61d3c65f8b4f2adeb9c5a393",
   "data/cards.json": "0417f531980df37fe104898789d4eef058478550fb9385fdfafdad9c3cd09538",
   "data/comps.json": "ad61778f1c2d2aac7405a3a9ae579ec011e6048923d8990e261d77ca684dcb28",
-  "data/datawxq-snapshot.js": "a23be9d75f038a28d56cc07e20193fff117548d87d53bb46beb7f9053654f990",
+  "data/datawxq-snapshot.js": "2de7c9855f650bec2bfe971d5653bbfbc5422a016091824d845a9ba2fe33b285",
   "data/evidence.js": "d5d3f2180e5a938e372cb5b34c7611eca55de56aa4e1e179fddc10d2f6cafa00",
   "data/facts.js": "15384f0e35174055e2e7d4fd5ea92166b08961d8b15d8b0b77761208f4c33e39",
   "data/icons.js": "e2ae95b5f162b6c2152a9635f0d8df8d361b7c69bb6df24d0a8886ab38339077",

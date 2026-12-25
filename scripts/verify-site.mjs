@@ -102,7 +102,15 @@ for (const row of PUBLIC_SOURCES.wxqWiki?.lineups || []) ok(row.key && row.name 
 const liveLordNames = new Set(cards.lords.map((l) => l.name));
 const liveSpecialHeroes = new Set(['王维', '始祖熊灵']);
 ok(/^\d{4}-\d{2}-\d{2}$/.test(LIVE_STATS.meta?.commanders?.snapshotDate || ''), '实测棋手榜快照日期');
-ok(LIVE_STATS.commanders?.length === cards.lords.length, `实测棋手数 ${LIVE_STATS.commanders?.length} != 卡池 ${cards.lords.length}`);
+const commanderMinimumCount = Number.isSafeInteger(LIVE_STATS.meta?.commanders?.minimumCount)
+  ? LIVE_STATS.meta.commanders.minimumCount
+  : null;
+const commanderMissingCount = cards.lords.length - (LIVE_STATS.commanders?.length || 0);
+ok(commanderMissingCount >= 0, `实测棋手数 ${LIVE_STATS.commanders?.length} 超过卡池 ${cards.lords.length}`);
+// datawxq filters commanders below minimumCount; without this explicit metadata,
+// a partial list is ambiguous and remains a validation error.
+ok(commanderMissingCount === 0 || commanderMinimumCount > 0,
+  `实测棋手数 ${LIVE_STATS.commanders?.length} != 卡池 ${cards.lords.length}（缺少 minimumCount 过滤元数据）`);
 for (const c of LIVE_STATS.commanders || []) {
   ok(liveLordNames.has(c.name) && Number.isInteger(c.count) && c.count > 0 && c.avg >= 1 && c.avg <= 6 && c.first >= 0 && c.first <= c.top3 && c.top3 <= 1, `实测棋手异常 ${c.name}`);
 }

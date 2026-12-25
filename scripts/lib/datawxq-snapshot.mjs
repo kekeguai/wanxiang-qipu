@@ -80,6 +80,11 @@ function normalizeCommanders(payload, dict) {
   const mode = String(payload.filters?.game || '').trim();
   fail(mode === '巅峰赛' || mode === '万象大赛' || mode === '钻石狂潮', `棋手榜模式无效：${mode}`);
   const windowDays = parseWindowDays(payload.filters?.time);
+  // The commanders endpoint may omit low-sample lords. Preserve its threshold
+  // so downstream validation can distinguish a filtered list from corruption.
+  const minimumCount = payload.filters?.minimumCount == null
+    ? null
+    : parseMinimumCount(payload.filters.minimumCount);
   const rows = payload.commanders;
   fail(Array.isArray(rows) && rows.length > 0, '棋手榜数据为空');
 
@@ -107,6 +112,7 @@ function normalizeCommanders(payload, dict) {
     meta: {
       mode,
       windowDays,
+      minimumCount,
       capturedAt: payload.capturedAt,
       snapshotDate: payload.capturedAt.slice(0, 10),
       count: commanders.length,
