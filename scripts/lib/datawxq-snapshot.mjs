@@ -465,6 +465,12 @@ export function buildDatawxqSnapshot({
   const dict = buildDictionaries(cards);
   const resolvedVersion = extractVersion(shapeMeta, version);
   const cmd = normalizeCommanders(metaCommanders, dict);
+  if (cmd.meta.mode === '巅峰赛' && cmd.meta.minimumCount === null) {
+    fail(
+      cmd.commanders.length === dict.lords.size,
+      `巅峰赛不限场次棋手榜只覆盖 ${cmd.commanders.length}/${dict.lords.size} 位官方棋手，不能记录为全量快照`,
+    );
+  }
   const includeGrandPrix = grandPrixCapture !== null;
   const preserve = previousSnapshot !== null;
   fail(!(includeGrandPrix && preserve), '更新万象大赛与沿用历史万象大赛不能同时使用');
@@ -500,7 +506,7 @@ export function buildDatawxqSnapshot({
     meta: {
       version: resolvedVersion,
       cardSnapshot: String(cards.meta?.snapshot || ''),
-      commanders: cmd.meta,
+      commanders: { ...cmd.meta, ...(cmd.meta.mode === '巅峰赛' && { cardCountAtImport: dict.lords.size }) },
       peak: peak.meta,
       grandPrix: grandPrix.meta,
       ...(grandPrixCommanders && { grandPrixCommanders: grandPrixCommanders.meta }),

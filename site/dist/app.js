@@ -92,6 +92,7 @@ const PUBLIC_LINEUP_ROWS = (() => {
 })();
 
 const LIVE_LINEUP_MODES = ['peak', 'grandPrix'];
+const AVAILABLE_LIVE_LINEUP_MODES = LIVE_LINEUP_MODES.filter((key) => LIVE_STATS.meta[key] && LIVE_STATS[key]?.length);
 const LIVE_LINEUP_RECORDS = Object.fromEntries(LIVE_LINEUP_MODES.map((key) => [key, indexLineupRecords(
   (LIVE_STATS[key] || []).map((row) => ({ ...row, lords: row.commanders.map((commander) => commander.name) })),
 )]));
@@ -106,7 +107,8 @@ const LIVE_COMMANDER_SOURCES = ['commanders', 'grandPrixCommanders']
     meta: LIVE_STATS.meta[key],
     rows: new Map(LIVE_STATS[key].map((row) => [row.name, row])),
   }));
-let liveMode = 'peak';
+let liveMode = AVAILABLE_LIVE_LINEUP_MODES[0];
+let popularMode = AVAILABLE_LIVE_LINEUP_MODES[0];
 
 function liveDomId(modeKey, key) {
   return `cp-live-${modeKey}-${String(key).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
@@ -155,13 +157,42 @@ function liveLineupCard(row, modeKey) {
 }
 
 function livePopularSection(revealOnScroll = false) {
-  const meta = LIVE_STATS.meta?.peak;
-  const rows = (LIVE_STATS.peak || []).slice(0, 6);
-  if (!meta || !rows.length) return '';
+  if (!popularMode) return '';
+  const activeMode = popularMode;
+  const meta = LIVE_STATS.meta[activeMode];
+  const rows = LIVE_STATS[activeMode].slice(0, 6);
   return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="live-popular">
-    <div class="hdr"><div><h2 class="d">最新实测热门阵容</h2><p>${esc(meta.mode)} · 近 ${esc(meta.windowDays)} 天 · ${esc(LIVE_STATS.meta.version || '')} · ${esc(meta.snapshotDate)} 快照 · 共 ${meta.sampleCount.toLocaleString()} 份样本。展示场次最多的前 ${rows.length} 套与主核三神装。</p></div><a class="btn sm" href="/comps">全部实测阵容（${(LIVE_STATS.peak || []).length + (LIVE_STATS.grandPrix || []).length} 套）</a></div>
-    <div class="cpgrid">${rows.map((row) => liveLineupCard(row, 'peak')).join('')}</div>
+    <div class="hdr live-popular-hdr"><div><h2 class="d">最新实测热门阵容</h2><p id="home-live-summary">${esc(meta.mode)} · 近 ${esc(meta.windowDays)} 天${activeMode === 'peak' && LIVE_STATS.meta.version ? ` · ${esc(LIVE_STATS.meta.version)}` : ''} · ${esc(meta.snapshotDate)} 快照 · 共 ${meta.sampleCount.toLocaleString()} 份样本。展示场次最多的前 ${rows.length} 套。</p></div><a class="btn sm" href="/comps?mode=${encodeURIComponent(activeMode)}#comp-search" data-popular-all>查看该赛制全部 ${LIVE_STATS[activeMode].length} 套</a></div>
+    <div class="live-popular-controls" role="group" aria-label="热门实测阵容赛制">
+      ${AVAILABLE_LIVE_LINEUP_MODES.map((modeKey) => {
+        const mode = LIVE_STATS.meta[modeKey];
+        return `<button class="live-popular-mode${modeKey === activeMode ? ' on' : ''}" type="button" data-popular-mode="${modeKey}" aria-pressed="${modeKey === activeMode}">${esc(mode.mode)} · ${esc(mode.snapshotDate)}</button>`;
+      }).join('')}
+    </div>
+    <div class="cpgrid" id="home-live-cards">${rows.map((row) => liveLineupCard(row, activeMode)).join('')}</div>
   </section>`;
+}
+
+function refreshLivePopular(modeKey) {
+  if (!AVAILABLE_LIVE_LINEUP_MODES.includes(modeKey) || modeKey === popularMode) return;
+  const section = $('#live-popular');
+  const cards = $('#home-live-cards');
+  if (!section || !cards) return;
+  popularMode = modeKey;
+  const meta = LIVE_STATS.meta[modeKey];
+  const rows = LIVE_STATS[modeKey].slice(0, 6);
+  cards.innerHTML = rows.map((row) => liveLineupCard(row, modeKey)).join('');
+  $('#home-live-summary').textContent = `${meta.mode} · 近 ${meta.windowDays} 天${modeKey === 'peak' && LIVE_STATS.meta.version ? ` · ${LIVE_STATS.meta.version}` : ''} · ${meta.snapshotDate} 快照 · 共 ${meta.sampleCount.toLocaleString()} 份样本。展示场次最多的前 ${rows.length} 套。`;
+  const allLink = $('[data-popular-all]', section);
+  if (allLink) {
+    allLink.href = `/comps?mode=${encodeURIComponent(modeKey)}#comp-search`;
+    allLink.textContent = `查看该赛制全部 ${LIVE_STATS[modeKey].length} 套`;
+  }
+  $$('[data-popular-mode]', section).forEach((button) => {
+    const active = button.dataset.popularMode === modeKey;
+    button.classList.toggle('on', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
 }
 
 function liveSnapshotLabel(modeKey) {
@@ -175,37 +206,47 @@ function liveVariantCoverage(meta) {
 }
 
 function liveCompsSection() {
-  const peakMeta = LIVE_STATS.meta?.peak;
-  const gpMeta = LIVE_STATS.meta?.grandPrix;
-  const peakRows = LIVE_STATS.peak || [];
-  const gpRows = LIVE_STATS.grandPrix || [];
-  if (!peakRows.length && !gpRows.length) return '';
-  if (location.hash.startsWith('#cp-live-grandPrix-')) liveMode = 'grandPrix';
-  else if (location.hash.startsWith('#cp-live-peak-')) liveMode = 'peak';
-  const totalCount = peakRows.length + gpRows.length;
+  if (!AVAILABLE_LIVE_LINEUP_MODES.length) return '';
+  const hashMode = AVAILABLE_LIVE_LINEUP_MODES.find((key) => location.hash.startsWith(`#cp-live-${key}-`));
+  const requestedMode = hashMode || new URLSearchParams(location.search).get('mode');
+  const options = AVAILABLE_LIVE_LINEUP_MODES.map((key) => {
+    const meta = LIVE_STATS.meta[key];
+    return { key, label: `${meta.mode} · 近 ${meta.windowDays} 天 (${LIVE_STATS[key].length})` };
+  });
+  if (options.length > 1) {
+    const total = AVAILABLE_LIVE_LINEUP_MODES.reduce((sum, key) => sum + LIVE_STATS[key].length, 0);
+    options.push({ key: 'all', label: `全部模式 (${total})` });
+  }
+  liveMode = options.some(({ key }) => key === requestedMode) ? requestedMode : options[0].key;
+  const scopes = AVAILABLE_LIVE_LINEUP_MODES.map(liveSnapshotLabel).join(' / ');
+  const coverage = AVAILABLE_LIVE_LINEUP_MODES.map((key) => {
+    const meta = LIVE_STATS.meta[key];
+    const threshold = meta.minimumCount == null ? '' : `（每套至少 ${meta.minimumCount} 场）`;
+    return `${meta.mode}${threshold}收录 ${LIVE_STATS[key].length} / ${meta.total} 套，${meta.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(meta)}。`;
+  }).join('');
   return `<section id="live-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr">
       <div>
         <h2 class="d">最新实测对局阵容</h2>
-        <p>${esc(liveSnapshotLabel('peak'))} / ${esc(liveSnapshotLabel('grandPrix'))} · 全服（allPlayers）场次、棋手分布与主核三神装。</p>
+        <p>${esc(scopes)} · 全服（allPlayers）场次、棋手分布与主核三神装。</p>
       </div>
-      <div class="seg" id="live-mode-tabs" role="tablist" aria-label="实测阵容模式切换">
-        <button type="button" data-live-mode="peak" class="${liveMode === 'peak' ? 'on' : ''}">巅峰赛 · 近 ${esc(peakMeta.windowDays)} 天 (${peakRows.length})</button>
-        <button type="button" data-live-mode="grandPrix" class="${liveMode === 'grandPrix' ? 'on' : ''}">万象大赛 · 近 ${esc(gpMeta.windowDays)} 天 (${gpRows.length})</button>
-        <button type="button" data-live-mode="all" class="${liveMode === 'all' ? 'on' : ''}">全部模式 (${totalCount})</button>
+      <div class="seg" id="live-mode-tabs" role="group" aria-label="实测阵容模式切换">
+        ${options.map(({ key, label }) => `<button type="button" data-live-mode="${key}" aria-pressed="${liveMode === key}" class="${liveMode === key ? 'on' : ''}">${esc(label)}</button>`).join('')}
       </div>
     </div>
-    <div class="cpsum">巅峰赛（最低 ${esc(peakMeta.minimumCount)} 场）收录 ${peakRows.length} / ${peakMeta.total} 套，${peakMeta.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(peakMeta)}。万象大赛（最低 ${esc(gpMeta.minimumCount)} 场）收录 ${gpRows.length} / ${gpMeta.total} 套，${gpMeta.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(gpMeta)}。</div>
-    <div class="cpgrid">${peakRows.map((r) => liveLineupCard(r, 'peak')).join('')}${gpRows.map((r) => liveLineupCard(r, 'grandPrix')).join('')}</div>
+    <div class="cpsum">${esc(coverage)}</div>
+    <div class="cpgrid">${AVAILABLE_LIVE_LINEUP_MODES.map((key) => LIVE_STATS[key].map((row) => liveLineupCard(row, key)).join('')).join('')}</div>
   </section>`;
 }
 
 function routeLiveContext(r, selectedLord) {
   const groups = LIVE_ROUTE_ROWS.get(r.id);
   const entries = groups.flatMap(({ modeKey, rows }) => rows.slice(0, 3).map((row) => ({ row, modeKey })));
-  const missing = groups.filter(({ rows }) => !rows.length).map(({ modeKey }) =>
-    `<p class="small" data-route-no-lineup="${modeKey}">${esc(LIVE_STATS.meta[modeKey].mode)}暂未匹配到终局阵容。</p>`
-  ).join('');
+  const missing = groups.filter(({ rows }) => !rows.length).map(({ modeKey }) => {
+    const { mode, minimumCount } = LIVE_STATS.meta[modeKey];
+    const threshold = minimumCount == null ? '' : `收录门槛为每套至少 ${minimumCount} 场。`;
+    return `<p class="small route-live-missing" data-route-no-lineup="${modeKey}">${esc(mode)}本次快照暂未匹配到终局阵容组。${esc(threshold)}路线的使用率和成绩需另行统计。</p>`;
+  }).join('');
   const commanders = LIVE_COMMANDER_SOURCES.map(({ key, meta, rows }) => {
     const row = rows.get(selectedLord);
     if (!row) return '';
@@ -216,7 +257,7 @@ function routeLiveContext(r, selectedLord) {
   }).join('');
   return `<section class="wrap sec rv" id="route-live-context" data-route="${esc(r.id)}">
     <div class="hdr"><div><h2 class="d">最新实测阵容与出装</h2><p>${esc(liveSnapshotLabel('peak'))} / ${esc(liveSnapshotLabel('grandPrix'))}</p></div></div>
-    <p class="small rs2note">入选阵容含路线主核「${esc(r.carry)}」、至少五张重合英雄，并有适配棋手的出场记录。成绩统计单位为终局阵容组，各赛制最多展示 3 套。</p>
+    <p class="small rs2note">入选阵容须含路线主核「${esc(r.carry)}」，与棋盘至少重合 5 张不同英雄，并出现适配棋手。各赛制按场次从多到少，最多展示 3 套。成绩按终局阵容组计算。</p>
     ${entries.length ? `<div class="rs2grid">${entries.map(({ row, modeKey }) => {
       const m = LIVE_STATS.meta[modeKey];
       const cmds = (row.commanders || []).slice(0, 3).map((c) => `${c.name} ${c.count.toLocaleString()}`).join(' · ');
@@ -362,8 +403,13 @@ let glass = null;
 let answered = null;
 let paraded = null;
 
+function currentBan(q) {
+  const ban = q.get('ban');
+  return Object.hasOwn(BANS, ban) ? ban : '未知';
+}
+
 function homePage(q) {
-  const ban = q.get('ban') || '未知';
+  const ban = currentBan(q);
   const own = owned();
   const bans = ['河洛', '逐鹿', '日落海', '三分之地', '大河流域'];
   return `
@@ -371,10 +417,10 @@ function homePage(q) {
     <div class="q">
       <h1 class="d">这局禁了哪个阵营？</h1>
       <p class="hint">开局画面上方会显示「本局禁用」。</p>
-      <div class="bans" role="radiogroup" aria-label="本局禁用阵营">
-        ${bans.map((b) => `<button class="ban f-${b} ${ban === b ? 'on' : ''}" role="radio" aria-checked="${ban === b}" data-ban="${b}">${emb(b)}${b}</button>`).join('')}
-        <button class="ban none f-未知 ${ban === '未知' ? 'on' : ''}" role="radio" aria-checked="${ban === '未知'}" data-ban="未知">还没看到</button>
-      </div>
+      <fieldset class="bans"><legend class="bans-legend">本局禁用阵营</legend>
+        ${bans.map((b) => `<label class="ban f-${b} ${ban === b ? 'on' : ''}" data-ban="${b}"><input type="radio" name="ban" value="${b}"${ban === b ? ' checked' : ''}>${emb(b)}${b}</label>`).join('')}
+        <label class="ban none f-未知 ${ban === '未知' ? 'on' : ''}" data-ban="未知"><input type="radio" name="ban" value="未知"${ban === '未知' ? ' checked' : ''}>还没看到</label>
+      </fieldset>
       <div class="owned">
         ${own.length ? `<span class="ics">${own.slice(0, 8).map((n) => `<img src="${esc(lordIcon(n))}" alt="${esc(n)}">`).join('')}</span><span>只推荐你有的 ${own.length} 个棋手</span><button class="link" data-owned>修改</button>` : `<button class="link" data-owned>只推荐我有的棋手</button>`}
       </div>
@@ -415,8 +461,8 @@ function routeTile(r) {
       <h3 class="d">${esc(r.name)}</h3>
       <p class="tag">${esc(r.tag)}</p>
       <p>${esc(r.idea)}</p>
-      <div class="lr">${row ? ruler(row.avg, { sm: true, dp: 2, label: `${esc(row.lord)} · 同体系组合` }) : '<span class="src">公开组合待匹配</span>'}<span class="lds">${r.lords.map((n) => `<img src="${esc(lordIcon(n))}" alt="${esc(n)}" title="${esc(n)}">`).join('')}</span></div>
-      <div class="rt-live">${live || '<span class="src">当前暂无匹配的终局阵容</span>'}</div>
+      <div class="rt-metric rt-public-metric"><span class="rt-combo-title">公开组合 · 棋手 × 阵容</span><div class="lr">${row ? ruler(row.avg, { sm: true, dp: 2, label: `${esc(row.lord)} · 同体系组合` }) : '<span class="src">公开组合待匹配</span>'}<span class="lds">${r.lords.map((n) => `<img src="${esc(lordIcon(n))}" alt="${esc(n)}" title="${esc(n)}">`).join('')}</span></div></div>
+      <div class="rt-metric rt-live"><span class="rt-live-title">终局阵容组 · 各赛制场次最多</span>${live || '<span class="src">当前暂无匹配的终局阵容</span>'}</div>
     </div>
   </a>`;
 }
@@ -474,8 +520,9 @@ function publicLineupStatsHTML(row) {
 
 function publicLineupsSection(revealOnScroll = false, limit = 10) {
   const rows = PUBLIC_LINEUP_ROWS.slice(0, limit);
+  const inLineupLibrary = parse().parts[0] === 'comps';
   return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="public-popular">
-    <div class="hdr"><div><h2 class="d">公开阵容榜</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按公开份额展示 ${rows.length} 套，共 ${publicMeta.gameCount.toLocaleString()} 场对局、${publicMeta.sampleCount.toLocaleString()} 份样本。</p></div></div>
+    <div class="hdr"><div><h2 class="d">公开阵容榜</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按公开份额展示 ${rows.length} 套，共 ${publicMeta.gameCount.toLocaleString()} 场对局、${publicMeta.sampleCount.toLocaleString()} 份样本。</p></div><a class="btn sm" data-board-more="public" href="${inLineupLibrary ? '#comp-search' : '/comps#public-popular'}">${inLineupLibrary ? '回到阵容筛选' : `查看全部 ${PUBLIC_LINEUP_ROWS.length} 套`}</a></div>
     <div class="rs2grid">${rows.map((row) => `<article class="rs2row public-lineup" data-lineup="${esc(row.name)}" ${cpSearchAttrs(row)}>
       <div class="rs2name"><b class="d">${esc(row.name)}</b><span>${esc(row.heroes.length ? row.heroes.join('、') : row.faction)}</span></div>
       <div class="rs2stats"><span>份额 <b>${publicPct(row.sharePct)}</b></span><span>登顶 <b>${publicPct(row.firstPct)}</b></span><span>前三 <b>${publicPct(row.top3Pct)}</b></span></div>
@@ -488,11 +535,12 @@ function publicLineupsSection(revealOnScroll = false, limit = 10) {
 function wikiLineupsSection(rows = PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10), revealOnScroll = false) {
   const meta = PUBLIC_SOURCES.meta.wxqWiki;
   const capturedDate = meta.capturedAt.slice(0, 10);
+  const inLineupLibrary = parse().parts[0] === 'comps';
   return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="wiki-lineups">
-    <div class="hdr"><div><h2 class="d">社区阵容榜</h2><p>社区使用量、玩家评分与点赞 · 公开列表采集于 ${esc(capturedDate)} · 已收录 ${meta.collectedLineupCount} / ${meta.lineupCount} 套。使用量按页面万次精度记录。</p></div></div>
+    <div class="hdr"><div><h2 class="d">社区阵容榜</h2><p>社区使用量、玩家评分与点赞 · 公开列表采集于 ${esc(capturedDate)} · 已收录 ${meta.collectedLineupCount} / ${meta.lineupCount} 套。使用量按页面万次精度记录。</p></div><a class="btn sm" data-board-more="wiki" href="${inLineupLibrary ? '#comp-search' : '/comps#wiki-lineups'}">${inLineupLibrary ? '回到阵容筛选' : `查看全部 ${meta.collectedLineupCount} 条`}</a></div>
     ${rows.length ? `<div class="rs2grid">${rows.map((row) => `<article class="rs2row wiki-lineup" data-wiki-key="${esc(row.key)}" ${cpSearchAttrs(row)}>
       <div class="rs2name"><b>${esc(row.name)}</b><span>${row.lords.map(esc).join('、')} · ${row.heroes.map(esc).join('、')}</span></div>
-      <div class="rs2stats"><span>社区使用 <b>${wan(row.uses)}</b></span><span>玩家评分 <b>${row.score == null ? '待评分' : row.score.toFixed(1)}</b></span><span>赞 <b>${row.likes?.toLocaleString() ?? '—'}</b></span></div>
+      <div class="rs2stats"><span>社区使用 约 <b>${wan(row.uses)}</b> 次</span><span>玩家评分 <b>${row.score == null ? '待评分' : row.score.toFixed(1)}</b></span><span>赞 <b>${row.likes?.toLocaleString() ?? '—'}</b></span></div>
       ${publicLineupActionsHTML(row)}
       ${publicLineupStatsHTML(row)}
     </article>`).join('')}</div>` : '<p class="small">当前采集的社区条目中，暂无包含路线主核、至少五张英雄重合且有适配棋手的条目。</p>'}
@@ -534,7 +582,7 @@ function answerHTML(ban) {
 async function homeMount(q) {
   const stage = $('#stage');
   const cv = $('#gl');
-  const ban = q.get('ban') || '未知';
+  const ban = currentBan(q);
   glass?.destroy();
   glass = null; answered = null;
   const dark = darkMQ.matches;
@@ -561,23 +609,33 @@ async function homeMount(q) {
   showAnswer(ban, { quiet: true, glassDelay: RM ? 0 : 700 });
 }
 
+function scrollHomeAnswer(ans) {
+  if (!ans) return;
+  const behavior = RM ? 'auto' : 'smooth';
+  if (innerWidth <= 900) {
+    ans.scrollIntoView({ behavior, block: 'start' });
+    return;
+  }
+  const start = $('.acts .btn.go', ans);
+  if (!start) return;
+  const overflow = start.getBoundingClientRect().bottom - innerHeight + 24;
+  if (overflow > 0) window.scrollBy({ top: overflow, behavior });
+}
+
 async function showAnswer(ban, o = {}) {
   const ans = $('#ans');
   if (!ans) return;
   ans.innerHTML = answerHTML(ban);
-  $$('.ban').forEach((b) => { const on = b.dataset.ban === ban; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+  $$('.ban').forEach((b) => {
+    const input = $('input[name="ban"]', b);
+    const on = b.dataset.ban === ban;
+    b.classList.toggle('on', on);
+    if (input) input.checked = on;
+  });
   if (!RM && !o.quiet) {
     $$('#ans > *').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 60 + i * 45, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
   }
-  if (!o.quiet && innerWidth < 900) {
-    ans.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
-  } else if (!o.quiet) {
-    const start = $('.acts .btn.go', ans);
-    if (start) {
-      const overflow = start.getBoundingClientRect().bottom - innerHeight + 24;
-      if (overflow > 0) window.scrollBy({ top: overflow, behavior: RM ? 'auto' : 'smooth' });
-    }
-  }
+  if (!o.quiet) scrollHomeAnswer(ans);
   const p = picksFor(ban)[0];
   const stage = $('#stage');
   stage.classList.add('answered');
@@ -682,7 +740,7 @@ function routePublicContext(route) {
   const rows = cachedRouteCombinations(route);
   const wikiRows = routeWikiLineups(route, PUBLIC_SOURCES).slice(0, 3);
   return `<section class=\"wrap sec rv\" id=\"route-public-context\">
-    <div class=\"hdr\"><div><h2 class=\"d\">同体系公开组合</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按包含路线主核、至少五张英雄重合和适配棋手匹配。</p></div></div>
+    <div class=\"hdr\"><div><h2 class=\"d\">同体系公开组合</h2><p>棋手 × 阵容 · ${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按包含路线主核、至少五张英雄重合和适配棋手匹配。</p></div></div>
     ${rows.length ? `<div class=\"rs2grid\">${rows.map((row) => `<article class=\"rs2row public-combination\" data-lord=\"${esc(row.lord)}\">
       <div class=\"rs2name\"><b>${esc(row.lord)} × ${esc(row.lineup)}</b><span>${row.heroes.map(esc).join('、')}</span></div>
       <div class=\"rs2stats\"><span>平均第 <b>${row.avg.toFixed(2)}</b> 名</span><span>份额 <b>${publicPct(row.sharePct)}</b></span><span>登顶 <b>${publicPct(row.firstPct)}</b></span><span>前三 <b>${publicPct(row.top3Pct)}</b></span></div>
@@ -708,7 +766,7 @@ function routePage(id) {
     const stats = cachedBestRouteCombination(r, name);
     const selected = name === selectedLord;
     const description = selected ? '当前开始对局使用的棋手' : '点击查看棋手资料';
-    return `<button class="lordpill${selected ? ' current' : ''}" data-lord="${esc(name)}" type="button" aria-label="${esc(name)}，${description}" title="${esc(r.lordWhy?.[name] || '')}"><img src="${esc(lordIcon(name))}" alt=""><b>${esc(name)}</b><small>${selected ? '当前使用' : '查看资料'} · ${stats ? `同体系 ${stats.avg.toFixed(2)}` : '公开组合待匹配'}</small></button>`;
+    return `<span class="lord-choice"><button class="lordpill${selected ? ' current' : ''}" data-lord="${esc(name)}" type="button" aria-label="${esc(name)}，${description}" title="${esc(r.lordWhy?.[name] || '')}"><img src="${esc(lordIcon(name))}" alt=""><b>${esc(name)}</b><small>${selected ? '当前使用' : '查看资料'} · ${stats ? `同体系 ${stats.avg.toFixed(2)}` : '公开组合待匹配'}</small></button>${selected ? '' : `<a class="lord-start" data-play-lord="${esc(name)}" aria-label="用${esc(name)}开始${esc(r.name)}" href="/play/${esc(id)}?lord=${encodeURIComponent(name)}&amp;s=0">用这位开局</a>`}</span>`;
   }).join('');
   const stageHTML = STAGES.map((st) => stageCard(r, st)).join('');
   return `
@@ -1545,19 +1603,24 @@ document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a[href]');
   if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
   const href = a.getAttribute('href');
+  if (href === '#comp-search') {
+    const search = $('#comp-search');
+    if (!search) return;
+    e.preventDefault();
+    search.focus({ preventScroll: true });
+    search.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
+    return;
+  }
   if (!href.startsWith('/') || href.startsWith('//')) return;
   e.preventDefault();
   go(href);
 });
 
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('[data-ban],[data-card],[data-lord],[data-code],[data-copy],[data-r],[data-note],[data-owned],[data-own],[data-own-clear],[data-step],[data-wake],[data-pivot],[data-ctab],[data-cfac],[data-ctier],[data-comp-clear],[data-live-mode]');
+  const t = e.target.closest('[data-card],[data-lord],[data-code],[data-copy],[data-r],[data-note],[data-owned],[data-own],[data-own-clear],[data-step],[data-wake],[data-pivot],[data-ctab],[data-cfac],[data-ctier],[data-comp-clear],#live-mode-tabs [data-live-mode],[data-popular-mode]');
   if (!t) return;
   const d = t.dataset;
-  if (d.ban) {
-    history.replaceState(null, '', `/?ban=${encodeURIComponent(d.ban)}`);
-    showAnswer(d.ban);
-  } else if (d.card) { e.preventDefault(); openCard(d.card, d.cardKind); }
+  if (d.card) { e.preventDefault(); openCard(d.card, d.cardKind); }
   else if (d.lord) openLord(d.lord);
   else if (d.code) {
     const c = F[d.code].code;
@@ -1592,7 +1655,20 @@ document.addEventListener('click', async (e) => {
   else if (d.cfac) { cq.fac = d.cfac; $$('#cfac button').forEach((b) => b.classList.toggle('on', b.dataset.cfac === cq.fac)); cardsFill(); }
   else if (d.ctier != null) { cq.tier = +d.ctier; $$('#ctier button').forEach((b) => b.classList.toggle('on', +b.dataset.ctier === cq.tier)); cardsFill(); }
   else if ('compClear' in d) { $('#comp-search').value = ''; $('#comp-lord').value = ''; compsFill(); $('#comp-search').focus(); }
-  else if (d.liveMode) { liveMode = d.liveMode; $$('#live-mode-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.liveMode === liveMode)); compsFill(); }
+  else if (d.liveMode) {
+    liveMode = d.liveMode;
+    const url = new URL(location.href);
+    url.searchParams.set('mode', liveMode);
+    if (url.hash.startsWith('#cp-live-') && !url.hash.startsWith(`#cp-live-${liveMode}-`)) url.hash = '';
+    history.replaceState(history.state, '', url);
+    $$('#live-mode-tabs button').forEach((button) => {
+      const active = button.dataset.liveMode === liveMode;
+      button.classList.toggle('on', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    compsFill();
+  }
+  else if (d.popularMode) refreshLivePopular(d.popularMode);
 });
 let ownDirty = false;
 sheet.addEventListener('close', () => {
@@ -1603,7 +1679,19 @@ sheet.addEventListener('close', () => {
   render({ keepScroll: true, step: true });
 });
 document.addEventListener('input', (e) => { if (e.target.id === 'cq') { cq.q = e.target.value; cardsFill(); } else if (e.target.id === 'comp-search') compsFill(); });
-document.addEventListener('change', (e) => { if (e.target.id === 'comp-lord') compsFill(); });
+document.addEventListener('change', (e) => {
+  if (e.target.matches('.ban input[name="ban"]')) {
+    const ban = e.target.value;
+    history.replaceState(null, '', '/?ban=' + encodeURIComponent(ban));
+    showAnswer(ban, { quiet: e.target.matches(':focus-visible') });
+  } else if (e.target.id === 'comp-lord') compsFill();
+});
+document.addEventListener('click', (e) => {
+  // A repeat click has no change event. The .on class tracks the rendered answer.
+  if (e.detail > 0 && e.target.matches?.('.ban.on input[name="ban"]:checked')) {
+    scrollHomeAnswer($('#ans'));
+  }
+});
 document.addEventListener('keydown', (e) => {
   const id = playId();
   if (!id || sheet.open || e.target.closest?.('input,textarea')) return;

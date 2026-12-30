@@ -174,6 +174,7 @@ function dualModeFixtures() {
 test('builds validated commanders, peak/grandPrix lineups, gear, and official-talent variants without mixing modes', () => {
   const snap = buildDatawxqSnapshot(fixtures());
   assert.equal(snap.meta.version, 'v261217');
+  assert.equal(snap.meta.commanders.cardCountAtImport, cards.lords.length);
   assert.deepEqual(snap.commanders.map((c) => c.name), ['嬴律', '白歌']);
   assert.equal(snap.peak.length, 1);
   assert.equal(snap.grandPrix.length, 1);
@@ -184,6 +185,31 @@ test('builds validated commanders, peak/grandPrix lineups, gear, and official-ta
   // Unmapped internal item ID 42101 is omitted cleanly; mapped items remain intact.
   assert.deepEqual(snap.peak[0].gear[0].items, ['贤者的庇护', '法源之杯', '贤者之书']);
   assert.deepEqual(snap.peak[0].commanders.map((c) => c.name), ['白歌', '嬴律']);
+});
+
+test('unrestricted Peak imports require every unique official lord and retain the import-time pool size', () => {
+  const input = fixtures();
+  assert.equal(input.metaCommanders.commanders.length, cards.lords.length);
+  const unknownLord = structuredClone(input);
+  unknownLord.metaCommanders.commanders[1].id = '999';
+  assert.throws(() => buildDatawxqSnapshot(unknownLord), /出现未知棋手 ID/);
+  const duplicateLord = structuredClone(input);
+  duplicateLord.metaCommanders.commanders[1].id = duplicateLord.metaCommanders.commanders[0].id;
+  assert.throws(() => buildDatawxqSnapshot(duplicateLord), /存在重复棋手 ID/);
+
+  const incomplete = structuredClone(input);
+  incomplete.metaCommanders.commanders.pop();
+  assert.throws(
+    () => buildDatawxqSnapshot(incomplete),
+    new RegExp(`不限场次棋手榜只覆盖 ${cards.lords.length - 1}/${cards.lords.length} 位官方棋手`),
+  );
+
+  const filtered = structuredClone(input);
+  filtered.metaCommanders.filters.minimumCount = '最小 100 场';
+  filtered.metaCommanders.commanders.pop();
+  const filteredSnapshot = buildDatawxqSnapshot(filtered);
+  assert.equal(filteredSnapshot.commanders.length, cards.lords.length - 1);
+  assert.equal(filteredSnapshot.meta.commanders.cardCountAtImport, cards.lords.length);
 });
 
 test('refreshes peak data while preserving an unchanged prior Grand Prix snapshot when both inputs are peak', () => {
@@ -280,6 +306,8 @@ test('imports independent Peak and Grand Prix details even when both modes have 
   assert.equal(snapshot.meta.commanders.mode, '巅峰赛');
   assert.equal(snapshot.meta.grandPrixCommanders.mode, '万象大赛');
   assert.equal(snapshot.meta.grandPrixCommanders.version, 'v261226');
+  assert.equal(snapshot.meta.commanders.cardCountAtImport, cards.lords.length);
+  assert.equal(snapshot.meta.grandPrixCommanders.cardCountAtImport, undefined);
   assert.equal(snapshot.meta.grandPrixCommanders.minimumCount, null);
   assert.equal(snapshot.grandPrixCommanders[1].count, snapshot.commanders[1].count + 100);
 });
