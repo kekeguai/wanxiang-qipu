@@ -107,7 +107,17 @@ node scripts/fetch_stats.mjs --game-type 2 --gap 30000 --settle 3000 --first-wai
 npm run import:datawxq -- --in ../out --version v261226 --preserve-grand-prix
 ```
 
-导入器校验巅峰赛模式、阵容总条数和样本数，并比较 `meta_lineups.json` 与 `stats_lineups.json` 中用于发布的记录。万象大赛使用现有快照的阵容、时间窗与日期。获得万象大赛的 `stats_lineups.json` 后，可用默认导入模式一起更新。
+导入器校验巅峰赛模式、阵容总条数和样本数，并比较 `meta_lineups.json` 与 `stats_lineups.json` 中用于发布的记录。万象大赛沿用现有快照。
+
+### 从同一目录更新巅峰赛和万象大赛
+
+两套导出同存时，巅峰赛文件沿用原名，万象大赛文件带 `-万象大赛.json` 后缀。
+
+```sh
+npm run import:datawxq -- --in ../out --version v261226 --include-grand-prix
+```
+
+两种模式均需提供各自的 `meta_lineups`、`stats_lineups`、`variants_detail` 和 `meta_commanders` 文件。导入器核对各模式的阵容条数、样本数和发布记录，检查变阵的模式、时间窗、场次门槛、请求覆盖和父阵容场次。棋手榜请求版本和阵容筛选版本分别记录。
 
 ## 可选历史维护 · 检索器
 

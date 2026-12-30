@@ -442,12 +442,60 @@ check('对局：手机无横向溢出', await noOverflow());
 await go('/lords');
 const publicMatchedLords = new Set(ROUTES.flatMap((route) => routeCombinations(route, PUBLIC_SOURCES).map((row) => row.lord)));
 check('棋手：官方卡池全量名单按名称显示公开组合', JSON.stringify(await ev(`[...document.querySelectorAll('.lc')].map(b => b.dataset.lord)`)) === JSON.stringify(cardsSorted));
-check('棋手：全量 22 位棋手显示巅峰赛 7 日全对局实测场次与名次', await ev(`(() => { const cards = [...document.querySelectorAll('.lc-overall')]; return cards.length === ${LIVE_STATS.commanders.length} && cards.every((el) => /平均第\\d\\.\\d{2}名/.test(el.textContent) && /[\\d,]+ 局/.test(el.textContent)); })()`));
+const commanderFeeds = [
+  { key: 'commanders', meta: LIVE_STATS.meta.commanders, rows: LIVE_STATS.commanders || [] },
+  ...(LIVE_STATS.meta.grandPrixCommanders && Array.isArray(LIVE_STATS.grandPrixCommanders)
+    ? [{ key: 'grandPrixCommanders', meta: LIVE_STATS.meta.grandPrixCommanders, rows: LIVE_STATS.grandPrixCommanders }]
+    : []),
+];
+const commanderCardExpectations = Object.fromEntries(commanderFeeds.map(({ key, meta, rows }) => [key, {
+  mode: meta.mode,
+  date: meta.snapshotDate,
+  window: meta.windowDays,
+  rows: rows.map((row) => ({ name: row.name, avg: row.avg.toFixed(2), top3: cpPct(row.top3), first: cpPct(row.first), count: row.count })),
+}]));
+check('棋手：各模式棋手卡显示对应全对局场次、名次与快照口径', await ev(`(() => {
+  const want = ${JSON.stringify(commanderCardExpectations)};
+  const headers = [...document.querySelectorAll('#view section > p.src')];
+  return Object.entries(want).every(([key, feed]) => {
+    const windowLabel = '近 ' + feed.window + ' 天';
+    const scope = feed.mode + ' · ' + feed.date + ' 快照 · ' + windowLabel;
+    if (!headers.some((el) => el.textContent.includes(scope))) return false;
+    const cards = [...document.querySelectorAll('.lc-overall[data-commander-stats="' + key + '"]')];
+    return cards.length === feed.rows.length && feed.rows.every((row) => {
+      const card = cards.find((el) => el.dataset.liveLord === row.name);
+      const tag = card?.querySelector('.lc-tag')?.textContent || '';
+      const stats = [...(card?.querySelectorAll('.stats span') || [])].map((el) => el.textContent.trim());
+      return card?.closest('.lc')?.dataset.lord === row.name && tag.includes(feed.mode) && tag.includes(feed.date) && tag.includes(windowLabel) &&
+        ['平均第' + row.avg + '名', '前三' + row.top3, '登顶' + row.first, row.count.toLocaleString() + ' 局'].every((metric) => stats.includes(metric));
+    });
+  });
+})()`));
 check('棋手：无匹配组合的卡片明确说明', await ev(`[...document.querySelectorAll('.lc')].filter(b => !${JSON.stringify([...publicMatchedLords])}.includes(b.dataset.lord)).every(b => b.textContent.includes('没有匹配到完整路线组合'))`));
 check('棋手：官方立绘已加载', await ev(`(async () => { const i = document.querySelector('.lc img'); await Promise.race([i.decode().catch(() => {}), new Promise(r => setTimeout(r, 4000))]); return i.naturalWidth > 200; })()`));
-await ev(`document.querySelector('.lc[data-lord="嬴律"]').click()`); await sleep(350);
-check('棋手抽屉：同时展示巅峰赛全对局实测标尺与公开组合', await ev(`(() => { const p = document.querySelector('#panel'); return document.querySelector('#sheet').open && p.textContent.includes('巅峰赛全对局表现') && p.textContent.includes(${JSON.stringify(LIVE_STATS.meta.commanders.snapshotDate)}); })()`) && await noSourceLabels());
-await ev(`document.querySelector('#sheet').close()`);
+const gpCommanderCounts = new Map((LIVE_STATS.grandPrixCommanders || []).map(({ name, count }) => [name, count]));
+const sharedCommander = LIVE_STATS.commanders.find(({ name, count }) => gpCommanderCounts.has(name) && gpCommanderCounts.get(name) !== count);
+const drawerCommanderNames = sharedCommander ? [sharedCommander.name] : [...new Set(commanderFeeds.map(({ rows }) => rows[0]?.name))];
+for (const name of drawerCommanderNames) {
+  await ev(`document.querySelector(${JSON.stringify('.lc[data-lord=' + JSON.stringify(name) + ']')})?.click()`); await sleep(350);
+  check(`棋手抽屉：${name} 各模式显示对应全对局指标和快照口径`, await ev(`(() => {
+    const want = ${JSON.stringify(commanderCardExpectations)};
+    const name = ${JSON.stringify(name)};
+    if (!document.querySelector('#sheet').open || document.querySelector('#panel h2')?.textContent !== name) return false;
+    return Object.entries(want).every(([key, feed]) => {
+      const el = document.querySelector('#panel [data-commander-stats="' + key + '"]');
+      const row = feed.rows.find((item) => item.name === name);
+      if (!row) return !el;
+      const label = el?.querySelector('h3')?.textContent || '';
+      const scope = el?.querySelector('.src')?.textContent || '';
+      const stats = [...(el?.querySelectorAll('.stats span') || [])].map((item) => item.textContent.trim());
+      return label === feed.mode + '全对局表现' && scope.includes(feed.date) && scope.includes('近 ' + feed.window + ' 天') &&
+        el.querySelector('.rnum')?.textContent === row.avg &&
+        ['场次' + row.count.toLocaleString(), '前三' + row.top3, '登顶' + row.first].every((metric) => stats.includes(metric));
+    });
+  })()`) && await noSourceLabels());
+  await ev(`document.querySelector('#sheet').close()`);
+}
 await go('/cards');
 check('查牌：英雄数量与现役卡池一致', await ev(`document.querySelectorAll('#cgrid .cd').length`) === cardsData.heroes.length);
 const factions = [...new Set(cardsData.heroes.map((h) => h.faction).filter(Boolean))];
@@ -525,14 +573,43 @@ check('阵容：巅峰赛与万象大赛阵容卡片各自标明快照日期', a
     header.includes(${JSON.stringify(peakSnapshotLabel)}) &&
     header.includes(${JSON.stringify(grandPrixSnapshotLabel)});
 })()`));
-check('阵容：实测阵容变阵按需渲染，展开后显示组内占比与换人', await ev(`(() => {
-  const d = document.querySelector('#live-comps details.cpv');
-  if (!d || d.querySelector('li') || !('lazyVariants' in d.dataset)) return false;
-  d.open = true;
-  d.dispatchEvent(new Event('toggle'));
-  const li = d.querySelector('li');
-  return !!li && !('lazyVariants' in d.dataset) && li.textContent.includes('阵容组内占比') && li.textContent.includes('局');
-})()`));
+const peakVariantRows = LIVE_STATS.peak.filter((row) => row.vars?.length > 0);
+const grandPrixVariantRows = LIVE_STATS.grandPrix.filter((row) => row.vars?.length > 0);
+const grandPrixVariantsByKey = new Map(grandPrixVariantRows.map((row) => [row.key, row]));
+const sharedVariant = peakVariantRows.find((peak) => {
+  const gp = grandPrixVariantsByKey.get(peak.key);
+  return gp && gp.vars.length !== peak.vars.length;
+});
+const variantSamples = [
+  ['peak', sharedVariant ?? peakVariantRows[0]],
+  ['grandPrix', grandPrixVariantsByKey.get(sharedVariant?.key) ?? grandPrixVariantRows[0]],
+];
+for (const [mode, row] of variantSamples) {
+  if (!row) continue;
+  const variants = row.vars.map((v) => ({ add: v.add, rem: v.rem, count: v.n, rate: cpPct(v.ar) }));
+  check(`阵容：${LIVE_STATS.meta[mode].mode}变阵按需显示该模式的条数与换人`, await ev(`(() => {
+    const mode = ${JSON.stringify(mode)};
+    const key = ${JSON.stringify(row.key)};
+    const expected = ${JSON.stringify(variants)};
+    document.querySelector('#live-mode-tabs [data-live-mode="' + mode + '"]')?.click();
+    const card = document.querySelector('#live-comps [data-live-item][data-live-mode="' + mode + '"][data-roster-key="' + key + '"]');
+    const d = card?.querySelector('details.cpv');
+    if (!d || card.hidden || d.querySelector('li') || !('lazyVariants' in d.dataset) ||
+      Number(d.querySelector('summary b')?.textContent) !== expected.length) return false;
+    d.open = true;
+    d.dispatchEvent(new Event('toggle'));
+    const items = [...d.querySelectorAll('li')];
+    return items.length === expected.length && !('lazyVariants' in d.dataset) && items.every((item, index) => {
+      const { add, rem, count, rate } = expected[index];
+      const changes = [...item.querySelectorAll('.sw b')].map((el) => el.textContent);
+      const swaps = [...add.map((hero) => '+' + hero), ...rem.map((hero) => '−' + hero)];
+      const stats = [...item.querySelectorAll('.stats span')].map((el) => el.textContent);
+      return JSON.stringify(changes) === JSON.stringify(swaps) &&
+        stats.includes('阵容组内占比' + rate) && stats.includes(count.toLocaleString() + ' 局');
+    });
+  })()`), `${row.key} / ${variants.length} 条变阵`);
+}
+await ev(`document.querySelector('#live-mode-tabs [data-live-mode="peak"]')?.click()`);
 await ev(`document.querySelector('#live-comps .cp-gear .sm-item')?.click()`); await sleep(350);
 check('阵容：实测推荐三神装可点击打开装备查牌抽屉', await ev(`document.querySelector('#sheet').open && !!document.querySelector('#panel h2')?.textContent.trim()`));
 await ev(`document.querySelector('#sheet').close()`);
@@ -552,7 +629,25 @@ check('阵容页：数据说明按棋手、巅峰赛与万象大赛分别标明�
     ['peak', ${JSON.stringify(`${peakSnapshotLabel} · 近 ${LIVE_STATS.meta.peak.windowDays} 天`)}],
     ['grandPrix', ${JSON.stringify(`${grandPrixSnapshotLabel} · 近 ${LIVE_STATS.meta.grandPrix.windowDays} 天`)}],
   ];
-  return notes.every(([key, label]) => document.querySelector('#panel [data-live-note="' + key + '"]')?.textContent.includes(label));
+  const gpFilterVersion = ${JSON.stringify(LIVE_STATS.meta.grandPrix.filterVersion ?? null)};
+  const gpNote = document.querySelector('#panel [data-live-note="grandPrix"]')?.textContent || '';
+  return notes.every(([key, label]) => document.querySelector('#panel [data-live-note="' + key + '"]')?.textContent.includes(label)) &&
+    (!gpFilterVersion || gpNote.includes('阵容筛选版本 ' + gpFilterVersion));
+})()`));
+const grandPrixCommanderMeta = LIVE_STATS.meta.grandPrixCommanders;
+check('阵容页：数据说明包含万象大赛棋手全对局口径', !grandPrixCommanderMeta || await ev(`(() => {
+  const text = document.querySelector('#panel [data-live-note="grandPrixCommanders"]')?.textContent || '';
+  return text.includes(${JSON.stringify(grandPrixCommanderMeta.mode)}) && text.includes(${JSON.stringify(grandPrixCommanderMeta.snapshotDate)}) && text.includes('近 ' + ${grandPrixCommanderMeta.windowDays} + ' 天');
+})()`));
+const variantNoteExpectations = ['peak', 'grandPrix']
+  .map((key) => ({ key, count: LIVE_STATS.meta[key].variantsTotal, lineups: LIVE_STATS.meta[key].variantsLineupCount }))
+  .filter(({ count }) => count > 0);
+check('阵容页：数据说明包含两种模式的变阵覆盖数量', await ev(`(() => {
+  const want = ${JSON.stringify(variantNoteExpectations)};
+  return want.every(({ key, count, lineups }) => {
+    const text = document.querySelector('#panel [data-live-note="' + key + '"]')?.textContent || '';
+    return text.includes('其中 ' + lineups + ' 套含 ' + count + ' 条变阵');
+  });
 })()`));
 await ev(`document.querySelector('#sheet').close()`);
 const publicTerm = publicLineupRecords.find((row) => row.name)?.name || '';

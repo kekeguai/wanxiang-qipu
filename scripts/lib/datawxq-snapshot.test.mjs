@@ -127,6 +127,50 @@ const fixtures = () => ({
   },
 });
 
+function dualModeFixtures() {
+  const input = fixtures();
+  const { statsLineups, variantsDetail, metaCommanders } = input;
+  const grandPrixStats = structuredClone(statsLineups);
+  grandPrixStats.capturedAt = '2026-12-30T04:30:38.242Z';
+  grandPrixStats.filters = { ...input.metaLineups.filters, game: '万象大赛', version: 'v2.1.1' };
+  grandPrixStats.total = grandPrixStats.lineups.length;
+  grandPrixStats.lineups[0].variantCount = 1;
+  const grandPrixMeta = structuredClone(grandPrixStats);
+  grandPrixMeta.capturedAt = '2026-12-30T04:35:30.645Z';
+  const grandPrixVariants = structuredClone(variantsDetail);
+  grandPrixVariants.capturedAt = '2026-12-30T04:40:42.366Z';
+  grandPrixVariants.filters = { ...grandPrixStats.filters };
+  grandPrixVariants.lineups[0].count = grandPrixStats.lineups[0].count;
+  grandPrixVariants.lineups[0].variants = grandPrixVariants.lineups[0].variants.slice(0, 1);
+  grandPrixVariants.lineups[0].variants[0].count = 903;
+  grandPrixVariants.lineups[0].variantCount = 1;
+
+  const grandPrixCommanders = structuredClone(metaCommanders);
+  grandPrixCommanders.capturedAt = '2026-12-30T04:36:29.680Z';
+  grandPrixCommanders.filters = {
+    game: '万象大赛', gameType: '2', time: '最近 7 天', timeParam: '7',
+    commanderMinimumCount: '不限场次', version: 'v261226',
+  };
+  grandPrixCommanders.request = { query: { gameType: '2', time: '7', version: 'v261226' } };
+  grandPrixCommanders.commanders[0].count += 100;
+
+  input.metaLineups.total = input.metaLineups.lineups.length;
+  input.metaLineups.filters.version = 'v2.1.1';
+  variantsDetail.filters.version = 'v2.1.1';
+  variantsDetail.lineups[0].count = input.metaLineups.lineups[0].count;
+  input.statsLineups = structuredClone(input.metaLineups);
+  const coverage = { total: 1, requested: 1, loaded: 1, missing: [] };
+  Object.assign(variantsDetail, coverage);
+  Object.assign(grandPrixVariants, structuredClone(coverage));
+  input.grandPrixCapture = {
+    metaLineups: grandPrixMeta,
+    statsLineups: grandPrixStats,
+    variantsDetail: grandPrixVariants,
+    metaCommanders: grandPrixCommanders,
+  };
+  return input;
+}
+
 test('builds validated commanders, peak/grandPrix lineups, gear, and official-talent variants without mixing modes', () => {
   const snap = buildDatawxqSnapshot(fixtures());
   assert.equal(snap.meta.version, 'v261217');
@@ -219,6 +263,108 @@ test('preserve mode requires peak commanders and complete peak snapshots with to
   next.metaLineups.sampleCount = next.statsLineups.sampleCount = 263190;
   next.metaCommanders.filters.game = '万象大赛';
   assert.throws(() => buildDatawxqSnapshot({ ...next, previousSnapshot }), /meta_commanders.json 应为巅峰赛/);
+});
+
+test('imports independent Peak and Grand Prix details even when both modes have the same roster key', () => {
+  const input = dualModeFixtures();
+  const snapshot = buildDatawxqSnapshot(input);
+  assert.equal(snapshot.peak[0].key, snapshot.grandPrix[0].key);
+  assert.deepEqual(snapshot.peak[0].vars.map((v) => v.n), [1662, 200]);
+  assert.deepEqual(snapshot.grandPrix[0].vars.map((v) => v.n), [903]);
+  assert.equal(snapshot.meta.peak.variantsTotal, 2);
+  assert.equal(snapshot.meta.grandPrix.variantsTotal, 1);
+  assert.equal(snapshot.meta.grandPrix.sampleCount, input.grandPrixCapture.statsLineups.sampleCount);
+  assert.equal(snapshot.meta.grandPrix.capturedAt, input.grandPrixCapture.statsLineups.capturedAt);
+  assert.equal(snapshot.meta.grandPrix.variantsCapturedAt, input.grandPrixCapture.variantsDetail.capturedAt);
+  assert.equal(snapshot.meta.grandPrix.filterVersion, 'v2.1.1');
+  assert.equal(snapshot.meta.commanders.mode, '巅峰赛');
+  assert.equal(snapshot.meta.grandPrixCommanders.mode, '万象大赛');
+  assert.equal(snapshot.meta.grandPrixCommanders.version, 'v261226');
+  assert.equal(snapshot.meta.grandPrixCommanders.minimumCount, null);
+  assert.equal(snapshot.grandPrixCommanders[1].count, snapshot.commanders[1].count + 100);
+});
+
+test('dual-mode import rejects missing, mixed, partial and inconsistent lineup files', () => {
+  const cases = [
+    [(input) => { input.grandPrixCapture.metaLineups = undefined; }, /meta_lineups-万象大赛.json 未包含完整阵容分页/],
+    [(input) => { input.grandPrixCapture.statsLineups = undefined; }, /stats_lineups-万象大赛.json 未包含完整阵容分页/],
+    [(input) => { input.grandPrixCapture.statsLineups = input.statsLineups; }, /stats_lineups-万象大赛.json 应为万象大赛/],
+    [(input) => { input.statsLineups = input.grandPrixCapture.statsLineups; }, /stats_lineups.json 应为巅峰赛/],
+    [(input) => { input.grandPrixCapture.statsLineups.total += 1; }, /未包含完整阵容分页/],
+    [(input) => { delete input.grandPrixCapture.statsLineups.sampleCount; }, /缺少有效样本数/],
+    [(input) => { input.grandPrixCapture.metaLineups.sampleCount += 1; }, /不是同一份完整快照/],
+    [(input) => { input.grandPrixCapture.metaLineups.lineups[0].avgPlacement += 0.1; }, /不是同一份完整快照/],
+    [(input) => { input.grandPrixCapture.metaLineups.filters.version = 'v9.9.9'; }, /阵容文件版本筛选不一致/],
+    [(input) => { input.grandPrixCapture.metaLineups.rawResponses = [{ data: { statisticsScope: 'topPlayers' } }]; }, /统计范围应为全服/],
+    [(input) => { input.metaLineups.rawResponses[0].data.statisticsScope = 'topPlayers'; }, /统计范围应为全服/],
+    [(input) => { input.previousSnapshot = {}; }, /不能同时使用/],
+  ];
+  for (const [breakInput, error] of cases) {
+    const input = dualModeFixtures();
+    breakInput(input);
+    assert.throws(() => buildDatawxqSnapshot(input), error);
+  }
+});
+
+test('dual-mode import rejects missing, swapped, mismatched and truncated variant details', () => {
+  const cases = [
+    [(input) => { delete input.variantsDetail; }, /巅峰赛 缺少变阵详情文件/],
+    [(input) => { delete input.grandPrixCapture.variantsDetail; }, /万象大赛 缺少变阵详情文件/],
+    [(input) => { input.grandPrixCapture.variantsDetail = input.variantsDetail; }, /万象大赛 变阵详情模式/],
+    [(input) => { input.variantsDetail = input.grandPrixCapture.variantsDetail; }, /巅峰赛 变阵详情模式/],
+    [(input) => { input.grandPrixCapture.variantsDetail.filters.time = '最近 3 天'; }, /变阵详情模式、时间窗或最低场次/],
+    [(input) => { input.grandPrixCapture.variantsDetail.filters.minimumCount = '最小 10 场'; }, /变阵详情模式、时间窗或最低场次/],
+    [(input) => { input.grandPrixCapture.variantsDetail.filters.version = 'v9.9.9'; }, /变阵与阵容榜版本筛选不一致/],
+    [(input) => { input.variantsDetail.filters.version = 'v9.9.9'; }, /巅峰赛变阵与阵容榜版本筛选不一致/],
+    [(input) => { input.grandPrixCapture.variantsDetail.missing.push(baseKey); }, /变阵详情未覆盖全部请求/],
+    [(input) => { input.grandPrixCapture.variantsDetail.lineups = []; }, /变阵详情未覆盖全部请求/],
+    [(input) => { input.grandPrixCapture.variantsDetail.lineups[0].lineupKey = 'unknown'; }, /变阵详情含阵容榜未收录的阵容/],
+    [(input) => { input.grandPrixCapture.variantsDetail.lineups[0].count += 1; }, /万象大赛 变阵详情 .* 父阵容场次与阵容榜不一致/],
+    [(input) => { input.variantsDetail.lineups[0].count -= 1; }, /巅峰赛 变阵详情 .* 父阵容场次与阵容榜不一致/],
+    [(input) => { input.grandPrixCapture.variantsDetail.lineups[0].variants = []; }, /变阵详情 .* 条数与声明不符/],
+  ];
+  for (const [breakInput, error] of cases) {
+    const input = dualModeFixtures();
+    breakInput(input);
+    assert.throws(() => buildDatawxqSnapshot(input), error);
+  }
+});
+
+test('requires a valid Grand Prix commander export in dual-mode import', () => {
+  const input = dualModeFixtures();
+  const cases = [
+    [(cmd) => { cmd.filters.game = '巅峰赛'; }, /棋手榜模式应为万象大赛/],
+    [(cmd) => { cmd.filters.gameType = '170'; }, /棋手榜筛选 gameType 应为 2/],
+    [(cmd) => { cmd.filters.timeParam = '3'; }, /棋手榜筛选时间窗不一致/],
+    [(cmd) => { cmd.request.query.gameType = '170'; }, /棋手榜请求 gameType 应为 2/],
+    [(cmd) => { cmd.request.query.time = '3'; }, /棋手榜请求时间窗与页面筛选不一致/],
+    [(cmd) => { cmd.request.query.version = 'v261217'; }, /棋手榜请求版本与页面筛选不一致/],
+    [(cmd) => { cmd.commanders.pop(); }, /棋手榜未覆盖当前棋手卡池/],
+  ];
+  for (const [breakInput, error] of cases) {
+    const bad = dualModeFixtures();
+    breakInput(bad.grandPrixCapture.metaCommanders);
+    assert.throws(() => buildDatawxqSnapshot(bad), error);
+  }
+
+  delete input.grandPrixCapture.metaCommanders;
+  assert.throws(() => buildDatawxqSnapshot(input), /缺少有效的 meta_commanders-万象大赛/);
+});
+
+test('preserves the prior Grand Prix commander snapshot after the card pool adds a lord', () => {
+  const input = dualModeFixtures();
+  const previousSnapshot = buildDatawxqSnapshot(input);
+  delete input.grandPrixCapture;
+  input.cards = { ...input.cards, lords: [...input.cards.lords, { id: 45, name: '新棋手' }] };
+  input.metaCommanders.commanders.push({ id: '45', name: '新棋手', count: 300, avgPlacement: 3.5, firstRate: 0.1, top3Rate: 0.5 });
+  const preserved = buildDatawxqSnapshot({ ...input, previousSnapshot });
+  assert.equal(preserved.commanders.length, 3);
+  assert.deepEqual(preserved.meta.grandPrixCommanders, previousSnapshot.meta.grandPrixCommanders);
+  assert.deepEqual(preserved.grandPrixCommanders, previousSnapshot.grandPrixCommanders);
+  assert.throws(() => buildDatawxqSnapshot({
+    ...input,
+    previousSnapshot: { ...previousSnapshot, grandPrixCommanders: undefined },
+  }), /沿用的万象大赛棋手榜数量无效/);
 });
 
 test('rejects unknown heroes, mismatched lineup keys, invalid rates, and mismatched variant diffs', () => {
