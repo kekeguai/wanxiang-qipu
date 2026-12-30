@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { routeCombinations, bestRouteCombination, routeWikiLineups, publicLineupActions, publicLineupStats, indexLineupRecords } from '../../site/dist/data/public-matches.js';
+import {
+  routeCombinations, bestRouteCombination, routeWikiLineups, routeLiveLineups,
+  publicLineupActions, publicLineupStats, liveLineupStats, indexLineupRecords,
+} from '../../site/dist/data/public-matches.js';
 import { PUBLIC_SOURCES } from '../../site/dist/data/public-sources.js';
 import { ROUTES } from '../../site/dist/data/plan.js';
 
@@ -9,6 +12,11 @@ const route = { carry: '主核', lords: ['棋手'], board: heroes.map((h) => ({ 
 const combination = { rank: 1, lord: '棋手', lineup: '同名阵容', faction: '河洛', sharePct: 3, avg: 3.2 };
 const lineup = { name: '同名阵容', faction: '河洛', heroes, url: 'https://whatsyour.fun/lineups/fixture' };
 const wiki = { key: 'one', name: '社区阵容', lords: ['棋手'], heroes, uses: 100 };
+const peakRow = {
+  key: 'peak-roster', heroes, count: 200, avg: 3.25, first: 0.2, top3: 0.55,
+  commanders: [{ name: '其他棋手', count: 140 }, { name: '棋手', count: 60 }],
+};
+const grandPrixRow = { ...peakRow, key: 'grand-prix-roster', count: 300, avg: 2.75, first: 0.25, top3: 0.65 };
 const source = (combinations = [combination], lineups = [lineup], wikiLineups = [wiki]) => ({
   whatsYour: { combinations, lineups }, wxqWiki: { lineups: wikiLineups },
 });
@@ -68,6 +76,32 @@ test('sorts community entries by similarity, then usage while retaining scores',
   assert.deepEqual(rows.map((row) => row.key), ['a', 'b', 'looser']);
   assert.equal(rows[0].score, 8.5);
   assert.equal('avg' in rows[0], false);
+});
+
+test('route live lineups require the carry, five distinct shared heroes and an observed route lord', () => {
+  const compatible = { ...peakRow, heroes: [...heroes.slice(0, 5), '外援'] };
+  const rows = [
+    { ...peakRow, heroes: heroes.slice(1) },
+    { ...peakRow, heroes: [...heroes.slice(0, 4), '甲', '外援'] },
+    { ...peakRow, commanders: [{ name: '其他棋手', count: 200 }] },
+    { ...peakRow, commanders: [] },
+    { ...peakRow, commanders: undefined },
+    compatible,
+  ];
+  const matched = routeLiveLineups(route, rows);
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0], compatible);
+  assert.deepEqual(routeLiveLineups(route), []);
+});
+
+test('route live lineups sort each mode by count and preserve the input order for ties', () => {
+  const tie = { ...peakRow, key: 'peak-tie' };
+  const larger = { ...peakRow, key: 'peak-larger', heroes: heroes.slice(0, 5), count: 210 };
+  const peak = Object.freeze([peakRow, tie, larger]);
+  const grandPrixSmaller = { ...grandPrixRow, key: 'grand-prix-smaller', count: 190 };
+  const grandPrix = Object.freeze([grandPrixSmaller, grandPrixRow]);
+  assert.deepEqual(routeLiveLineups(route, peak), [larger, peakRow, tie]);
+  assert.deepEqual(routeLiveLineups(route, grandPrix), [grandPrixRow, grandPrixSmaller]);
 });
 
 test('accepts a changing public snapshot without inventing a match', () => {
@@ -170,6 +204,38 @@ test('public actions retain the HTTPS guide for empty rosters and reject invalid
 
 const statsRecord = { ...record, rosterKey: 'fixture-roster', st: { n: 200, m: 3.25, f: 0.2, t: 0.55, a: 0.01, v: 2 } };
 const snapshotStats = { games: 200, average: 3.25, win: 0.2, top3: 0.55 };
+const withLords = (row) => ({ ...row, lords: row.commanders.map(({ name }) => name) });
+
+test('live stats join the full roster and compatible lords independently for each mode', () => {
+  const reordered = { ...publicLineup, heroes: [...heroes].reverse() };
+  const peakRecord = withLords(peakRow);
+  const grandPrixRecord = withLords(grandPrixRow);
+  for (const prepare of [(records) => records, indexLineupRecords]) {
+    assert.deepEqual(liveLineupStats(reordered, prepare([peakRecord])), snapshotStats);
+    assert.deepEqual(liveLineupStats(reordered, prepare([grandPrixRecord])), {
+      games: 300, average: 2.75, win: 0.25, top3: 0.65,
+    });
+    assert.deepEqual(liveLineupStats({ ...reordered, lords: [] }, prepare([peakRecord])), snapshotStats);
+    assert.equal(liveLineupStats(reordered, prepare([peakRecord, grandPrixRecord])), null);
+    assert.equal(liveLineupStats(reordered, prepare([peakRecord, peakRecord])), null);
+  }
+});
+
+test('live stats reject similar or incomplete rosters and incompatible known lords', () => {
+  for (const prepare of [(records) => records, indexLineupRecords]) {
+    const records = prepare([withLords(peakRow)]);
+    for (const entry of [
+      { ...publicLineup, heroes: [...heroes.slice(0, -1), '外援'] },
+      { ...publicLineup, heroes: heroes.slice(0, -1) },
+      { ...publicLineup, heroes: [...heroes, '外援'] },
+      { ...publicLineup, heroes: [] },
+      { ...publicLineup, lords: ['未出现棋手'] },
+    ]) {
+      assert.equal(liveLineupStats(entry, records), null);
+    }
+  }
+  assert.equal(liveLineupStats(publicLineup), null);
+});
 
 test('public stats join complete hero sets and compatible lords while preserving each snapshot', () => {
   const s2Record = { ...statsRecord, st: { n: 80, m: 2.75, f: 0.25, t: 0.65 } };

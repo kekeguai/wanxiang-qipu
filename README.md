@@ -12,7 +12,7 @@
 [**在线使用 →**](https://wxq.007.al/)　·　[数据怎么来的](docs/methodology.md)　·　[局内副驾](copilot/README.md)　·　[更新日志](CHANGELOG.md)
 
 [![在线使用](https://img.shields.io/badge/在线使用-wanxiang-2c46f5?style=flat-square)](https://wxq.007.al/)
-[![官方卡池](https://img.shields.io/badge/官方卡池-2026--12--21-d8952a?style=flat-square)](site/dist/data/cards.json)
+[![官方卡池](https://img.shields.io/badge/官方卡池-2026--12--29-d8952a?style=flat-square)](site/dist/data/cards.json)
 [![数据](https://img.shields.io/badge/检索器终局-18.5_万-465073?style=flat-square)](docs/methodology.md)
 [![verify](https://img.shields.io/github/actions/workflow/status/kekeguai/wanxiang-qipu/verify.yml?branch=main&label=verify&style=flat-square)](https://github.com/kekeguai/wanxiang-qipu/actions/workflows/verify.yml)
 [![无构建](https://img.shields.io/badge/依赖-0_·_无构建-10152e?style=flat-square)](#本地运行)
@@ -64,7 +64,7 @@
 
 ## 十套路线
 
-当前打法于 12 月 10 日改写，卡牌机制已对照 12 月 21 日官方卡池复核。下表按攻略顺序列出路线，点击名字可查看 whatsYour 的匹配组合表现与知识库社区条目。
+当前打法于 12 月 10 日改写，卡牌机制已对照 12 月 29 日官方卡池复核。下表按攻略顺序列出路线，点击名字可查看 whatsYour 的匹配组合表现与知识库社区条目。
 
 开局候选由本局禁用和适配棋手筛选，顺序仍由人工攻略维护。新公开来源提供的组合成绩没有按禁用拆分。
 
@@ -86,20 +86,20 @@
 ## 当前阵容榜
 
 <!-- public-popular:start -->
-whatsYour.fun · 巅峰赛 · 王者1000-4999 · 2026-12-21 至 2026-12-27 · 快照 2026-12-28。公开阵容榜共 49 套，按登场份额列前 10 套。[来源页面](https://whatsyour.fun/rankings/lineups)
+whatsYour.fun · 巅峰赛 · 王者1000-4999 · 2026-12-22 至 2026-12-28 · 快照 2026-12-29。公开阵容榜共 52 套，按登场份额列前 10 套。[来源页面](https://whatsyour.fun/rankings/lineups)
 
 | 阵容 | 登场份额 | 登顶率 | 前三率 |
 |---|---:|---:|---:|
-| 三分登场 | 9.0% | 26.2% | 52.0% |
-| 牺牲李信 | 8.5% | 20.0% | 62.5% |
-| 低阶建木 | 6.8% | 13.8% | 59.6% |
-| 昭君五阶 | 4.9% | 18.4% | 56.9% |
-| 建木蒙犽 | 3.9% | 26.5% | 59.2% |
-| 大河开团射 | 3.7% | 12.9% | 62.6% |
-| 日落海倒转 | 3.7% | 23.8% | 49.9% |
-| 古币公孙离 | 3.5% | 12.3% | 58.7% |
-| 古币花木兰 | 3.4% | 16.4% | 50.4% |
-| 整备日落海 | 3.1% | 13.1% | 55.4% |
+| 牺牲李信 | 8.6% | 20.3% | 62.8% |
+| 三分登场 | 8.5% | 25.6% | 51.6% |
+| 低阶建木 | 6.6% | 13.7% | 59.1% |
+| 昭君五阶 | 5.0% | 19.6% | 57.8% |
+| 建木蒙犽 | 3.7% | 26.6% | 59.2% |
+| 日落海倒转 | 3.6% | 23.8% | 50.5% |
+| 大河开团射 | 3.5% | 13.7% | 63.1% |
+| 古币花木兰 | 3.4% | 16.9% | 50.6% |
+| 整备日落海 | 3.2% | 12.6% | 55.7% |
+| 古币公孙离 | 3.1% | 12.8% | 59.1% |
 
 [查看当前榜单与历史阵容](https://wxq.007.al/comps)
 <!-- public-popular:end -->
@@ -163,7 +163,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   subgraph 数据源
-    O["官方卡牌接口 2026-12-21 快照<br>98 英雄 · 100 装备 · 295 天赋"]
+    O["官方卡牌接口 2026-12-29 快照<br>98 英雄 · 100 装备 · 295 天赋"]
     Q["官方社区阵容<br>496 套 · 阵容码 · 导入次数"]
     W["datawxq 历史快照<br>榜单 + 18.5 万个终局<br>检索器为 9 月快照"]
     U["whatsYour.fun 公开榜单<br>万象棋知识库公开条目"]
@@ -271,7 +271,7 @@ PROJECT_HISTORY.md 重构与演进史：为什么重构、技术里程碑、数�
 
 | 来源 | 用在 |
 |---|---|
-| 官方卡牌接口快照（2026-12-21，`site/dist/data/cards.json`） | 卡面规则、机制推导、查牌、10 项战斗属性展示 |
+| 官方卡牌接口快照（2026-12-29，`site/dist/data/cards.json`） | 卡面规则、机制推导、查牌、10 项战斗属性展示 |
 | [whatsYour.fun](https://whatsyour.fun/rankings/combinations) 公开组合榜与阵容榜 | 日常更新的巅峰赛表现，保留快照、时间窗、段位、份额与成绩定义 |
 | [万象棋知识库](https://wxqwiki.com/lineups) 公开阵容库 | 日常更新的社区使用量、玩家评分、点赞、棋手与英雄成员 |
 | 官方社区阵容接口（v261105，2026-12-03 抓取） | 496 套阵容码、导入次数、攻略文案 |

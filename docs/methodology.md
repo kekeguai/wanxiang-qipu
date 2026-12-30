@@ -32,7 +32,7 @@ whatsYour 的组合榜提供棋手 × 阵容的平均名次、份额、登顶率
 
 | 层 | 来源 | 规模 | 文件 |
 |---|---|---|---|
-| 卡牌规则 | 官方卡牌接口快照（2026-12-21 抓取） | 98 英雄 · 119 效果牌 · 100 装备 · 295 天赋 · 22 棋手 | `research/raw-20261221/` → `site/dist/data/cards.json` |
+| 卡牌规则 | 官方卡牌接口快照（2026-12-29 抓取） | 98 英雄 · 119 效果牌 · 100 装备 · 295 天赋 · 22 棋手 | `research/raw/ → site/dist/data/cards.json` |
 | 当前组合与阵容榜 | whatsYour.fun 公开页面，日期、窗口、分段随快照记录 | 组合行与公开阵容榜各自计数 | `site/dist/data/public-sources.js` 的 `whatsYour` |
 | 当前社区条目 | 万象棋知识库公开页面，目录总数与采集数分别记录 | 可见条目的使用量、评分、点赞、棋手与英雄 | `site/dist/data/public-sources.js` 的 `wxqWiki` |
 | 历史榜单统计 | datawxq.com 公开榜单，顶尖棋手、v260924、近 7 天，2026-09-25 读取 | 19 位棋手、阵容家族、每个禁用阵营 | `research/v2/datawxq-20260925/` → `site/dist/data/meta.js` |
