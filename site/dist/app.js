@@ -111,7 +111,7 @@ function liveGearHTML(gear) {
 
 function liveLineupCard(row, modeKey) {
   const meta = LIVE_STATS.meta?.[modeKey];
-  const modeBadge = meta ? `${meta.mode} · 近 ${meta.windowDays} 天` : modeKey;
+  const modeBadge = meta ? `${meta.mode} · 近 ${meta.windowDays} 天 · ${meta.snapshotDate}` : modeKey;
   const lords = (row.commanders || []).map((c) => c.name);
   const actions = publicLineupActions({ name: row.name, heroes: row.heroes, lords }, {
     records: INDEXED_ALL_RECORDS,
@@ -150,6 +150,12 @@ function livePopularSection(revealOnScroll = false) {
   </section>`;
 }
 
+function liveSnapshotLabel(modeKey) {
+  const { mode, windowDays, snapshotDate } = LIVE_STATS.meta[modeKey];
+  const version = modeKey === 'peak' ? LIVE_STATS.meta.version : null;
+  return `${mode}${version ? ` ${version}` : ''} · ${snapshotDate} 快照 · 近 ${windowDays} 天`;
+}
+
 function liveCompsSection() {
   const peakMeta = LIVE_STATS.meta?.peak;
   const gpMeta = LIVE_STATS.meta?.grandPrix;
@@ -159,12 +165,11 @@ function liveCompsSection() {
   if (location.hash.startsWith('#cp-live-grandPrix-')) liveMode = 'grandPrix';
   else if (location.hash.startsWith('#cp-live-peak-')) liveMode = 'peak';
   const totalCount = peakRows.length + gpRows.length;
-  const versionText = LIVE_STATS.meta?.version ? ` · ${esc(LIVE_STATS.meta.version)}` : '';
   return `<section id="live-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr">
       <div>
         <h2 class="d">最新实测对局阵容</h2>
-        <p>独立统计快照${versionText} · 更新于 ${esc(peakMeta?.snapshotDate || gpMeta?.snapshotDate || '')} · 全服（allPlayers）真实场次、棋手分布与主核三神装。</p>
+        <p>${esc(liveSnapshotLabel('peak'))} / ${esc(liveSnapshotLabel('grandPrix'))} · 全服（allPlayers）场次、棋手分布与主核三神装。</p>
       </div>
       <div class="seg" id="live-mode-tabs" role="tablist" aria-label="实测阵容模式切换">
         <button type="button" data-live-mode="peak" class="${liveMode === 'peak' ? 'on' : ''}">巅峰赛 · 近 ${esc(peakMeta.windowDays)} 天 (${peakRows.length})</button>
@@ -172,7 +177,7 @@ function liveCompsSection() {
         <button type="button" data-live-mode="all" class="${liveMode === 'all' ? 'on' : ''}">全部模式 (${totalCount})</button>
       </div>
     </div>
-    <div class="cpsum">巅峰赛：近 ${esc(peakMeta.windowDays)} 天（最低 ${esc(peakMeta.minimumCount)} 场），${peakMeta.sampleCount.toLocaleString()} 份样本，收录 ${peakRows.length} / ${peakMeta.total} 套，前 ${peakMeta.variantsLineupCount} 套含 ${peakMeta.variantsTotal} 条变阵。万象大赛：近 ${esc(gpMeta.windowDays)} 天（最低 ${esc(gpMeta.minimumCount)} 场），${gpMeta.sampleCount.toLocaleString()} 份样本，收录 ${gpRows.length} / ${gpMeta.total} 套。两模式分开展示，不混算。</div>
+    <div class="cpsum">巅峰赛（最低 ${esc(peakMeta.minimumCount)} 场）收录 ${peakRows.length} / ${peakMeta.total} 套，${peakMeta.sampleCount.toLocaleString()} 份样本，其中 ${peakMeta.variantsLineupCount} 套含 ${peakMeta.variantsTotal} 条变阵。万象大赛（最低 ${esc(gpMeta.minimumCount)} 场）收录 ${gpRows.length} / ${gpMeta.total} 套，${gpMeta.sampleCount.toLocaleString()} 份样本。</div>
     <div class="cpgrid">${peakRows.map((r) => liveLineupCard(r, 'peak')).join('')}${gpRows.map((r) => liveLineupCard(r, 'grandPrix')).join('')}</div>
   </section>`;
 }
@@ -182,24 +187,22 @@ function routeLiveContext(r) {
     ...(LIVE_STATS.peak || []).filter((x) => x.heroes.includes(r.carry)).map((row) => ({ row, modeKey: 'peak' })),
     ...(LIVE_STATS.grandPrix || []).filter((x) => x.heroes.includes(r.carry)).map((row) => ({ row, modeKey: 'grandPrix' })),
   ].sort((a, b) => (a.modeKey === b.modeKey ? b.row.count - a.row.count : a.modeKey === 'peak' ? -1 : 1));
-  const peakMeta = LIVE_STATS.meta?.peak;
-  const gpMeta = LIVE_STATS.meta?.grandPrix;
   return `<section class="wrap sec rv" id="route-live-context" data-route="${esc(r.id)}">
-    <div class="hdr"><div><h2 class="d">最新实测阵容与出装</h2><p>${esc(LIVE_STATS.meta?.version || '')} · 巅峰赛近 ${esc(peakMeta?.windowDays)} 天 / 万象大赛近 ${esc(gpMeta?.windowDays)} 天 · ${esc(peakMeta?.snapshotDate || '')} 快照。</p></div></div>
+    <div class="hdr"><div><h2 class="d">最新实测阵容与出装</h2><p>${esc(liveSnapshotLabel('peak'))} / ${esc(liveSnapshotLabel('grandPrix'))}</p></div></div>
     <p class="small rs2note">按主核「${esc(r.carry)}」筛出最新实测终局阵容组与推荐三神装。不同模式独立展示，成绩代表对应终局阵容组，不代表完整路线表现。</p>
     ${entries.length ? `<div class="rs2grid">${entries.slice(0, 6).map(({ row, modeKey }) => {
       const m = LIVE_STATS.meta[modeKey];
       const cmds = (row.commanders || []).slice(0, 3).map((c) => `${c.name} ${c.count.toLocaleString()}`).join(' · ');
       return `<article class="rs2row live-route-row" data-live-mode="${modeKey}" data-roster-key="${esc(row.key)}">
         <div class="rs2name">
-          <b>${esc(row.name)} <span class="chip${modeKey === 'peak' ? ' tier-top' : ' tier-ok'}">${esc(m.mode)} · ${esc(m.windowDays)}天</span></b>
+          <b>${esc(row.name)} <span class="chip${modeKey === 'peak' ? ' tier-top' : ' tier-ok'}">${esc(m.mode)} · ${esc(m.windowDays)}天 · ${esc(m.snapshotDate)}</span></b>
           <span>${row.heroes.map(esc).join('、')}${cmds ? ` · 热门棋手：${esc(cmds)}` : ''}</span>
         </div>
         <div class="rs2stats"><span>${row.count.toLocaleString()} 局</span><span>平均名次 <b>${row.avg.toFixed(2)}</b></span><span>吃鸡 <b>${cpPct(row.first)}</b></span><span>前三 <b>${cpPct(row.top3)}</b></span></div>
         <a class="btn sm" href="/comps#${esc(liveDomId(modeKey, row.key))}">在阵容库查看</a>
         ${row.gear?.length ? `<div class="lineup-history">${liveGearHTML(row.gear)}</div>` : ''}
       </article>`;
-    }).join('')}</div>` : `<p class="small">在 ${esc(peakMeta?.snapshotDate || '')} 的实测终局阵容组中，暂无直接包含「${esc(r.carry)}」的完整代表组。</p>`}
+    }).join('')}</div>` : `<p class="small">按主核「${esc(r.carry)}」筛出 0 套实测阵容。</p>`}
   </section>`;
 }
 
@@ -1330,6 +1333,7 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet || e.target.clos
 
 async function openNote() {
   if (!compsLoaded) await ensureComps();
+  const { commanders, peak, grandPrix } = LIVE_STATS.meta;
   openSheet(`<h2 class="d">数字怎么来的</h2>
     <p>路线打法按官方卡面与机制编写。公开组合和社区指标按各自统计口径展示。</p>
     <dl>
@@ -1341,7 +1345,11 @@ async function openNote() {
       <dt>历史撞车参考</dt><dd>旧快照中同局多一个对手也打这个主核时的名次变化，扣除了对手阵容本身强弱的影响。</dd>
       <dt>社区使用量 · 评分 · 点赞</dt><dd>使用量按页面万次显示值记录，评分与点赞也不代表对局胜率。当前页面只包含部分阵容卡片。</dd>
       <dt>阵容组历史对局</dt><dd>英雄完整名单一致、棋手适配时，附上同一阵容组的历史统计。阵容组成绩覆盖该组全部棋手，多个阵容码共享的统计只展示一次。不同日期的快照分别显示。</dd>
-      <dt>实测对局统计（巅峰赛 / 万象大赛）</dt><dd>保留独立快照（${esc(LIVE_STATS.meta?.peak?.snapshotDate || '')}，版本 ${esc(LIVE_STATS.meta?.version || '')}）：包含全部 22 位棋手的巅峰赛近 7 天全对局统计（含未成型对局），以及巅峰赛近 7 天（${(LIVE_STATS.peak || []).length} 套、${LIVE_STATS.meta?.peak?.sampleCount?.toLocaleString() || '—'} 份样本、前 ${LIVE_STATS.meta?.peak?.variantsLineupCount || 0} 套含 ${LIVE_STATS.meta?.peak?.variantsTotal || 0} 条变阵）与万象大赛近 3 天（${(LIVE_STATS.grandPrix || []).length} 套、${LIVE_STATS.meta?.grandPrix?.sampleCount?.toLocaleString() || '—'} 份样本）阵容组、棋手分布与主核三神装推荐。各模式独立展示，不与公开组合或历史快照混算。</dd>
+      <dt>实测对局统计</dt><dd>
+        <div data-live-note="commanders"><b>棋手全对局</b> · ${esc(liveSnapshotLabel('commanders'))} · ${commanders.count} 位棋手，${commanders.totalGames.toLocaleString()} 局次（含未成型对局）。</div>
+        <div data-live-note="peak"><b>${esc(liveSnapshotLabel('peak'))}</b> · ${peak.collectedCount} 套阵容，${peak.sampleCount.toLocaleString()} 份样本，其中 ${peak.variantsLineupCount} 套含 ${peak.variantsTotal} 条变阵。</div>
+        <div data-live-note="grandPrix"><b>${esc(liveSnapshotLabel('grandPrix'))}</b> · ${grandPrix.collectedCount} 套阵容，${grandPrix.sampleCount.toLocaleString()} 份样本。</div>
+      </dd>
     </dl>
     <h3>没有数据的部分</h3>
     <p>站位、拍卖出价上限、每个阶段买哪些牌，来自卡面机制和社区打法。</p>

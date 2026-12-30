@@ -1,28 +1,31 @@
 // 从本地导出的 datawxq JSON 快照目录构建 site/dist/data/datawxq-snapshot.js。
-// 用法：node scripts/import_datawxq.mjs --in ../out [--version v261217]
+// 用法：node scripts/import_datawxq.mjs --in ../out [--version vYYMMDD] [--preserve-grand-prix]
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atomicWriteFile } from './lib/atomic-write.mjs';
 import { buildDatawxqSnapshot } from './lib/datawxq-snapshot.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CARDS_PATH = path.join(ROOT, 'site', 'dist', 'data', 'cards.json');
 const OUTPUT_PATH = path.join(ROOT, 'site', 'dist', 'data', 'datawxq-snapshot.js');
+const USAGE = '用法：node scripts/import_datawxq.mjs --in <快照目录> [--version vYYMMDD] [--preserve-grand-prix]';
 
 const argv = process.argv.slice(2);
 let inDir = null;
 let version = null;
+let preserveGrandPrix = false;
 for (let i = 0; i < argv.length; i += 1) {
   if (argv[i] === '--in' && argv[i + 1]) inDir = argv[++i];
   else if (argv[i] === '--version' && argv[i + 1]) version = argv[++i];
+  else if (argv[i] === '--preserve-grand-prix') preserveGrandPrix = true;
   else {
-    console.error('用法：node scripts/import_datawxq.mjs --in <快照目录> [--version v261217]');
+    console.error(USAGE);
     process.exit(2);
   }
 }
 if (!inDir) {
-  console.error('用法：node scripts/import_datawxq.mjs --in <快照目录> [--version v261217]');
+  console.error(USAGE);
   process.exit(2);
 }
 
@@ -38,10 +41,26 @@ const readOptional = (name) => {
 };
 
 const cards = JSON.parse(readFileSync(CARDS_PATH, 'utf8'));
+const metaCommanders = readRequired('meta_commanders.json');
+const metaLineups = readRequired('meta_lineups.json');
+const statsLineups = readRequired('stats_lineups.json');
+let previousSnapshot = null;
+if (preserveGrandPrix) {
+  if (!existsSync(OUTPUT_PATH)) {
+    throw new Error(`保留万象大赛需要现有快照文件：${OUTPUT_PATH}`);
+  }
+  const { LIVE_STATS } = await import(pathToFileURL(OUTPUT_PATH).href);
+  if (!LIVE_STATS || typeof LIVE_STATS !== 'object') {
+    throw new Error('保留万象大赛需要现有文件导出有效的 LIVE_STATS');
+  }
+  previousSnapshot = LIVE_STATS;
+}
+
 const snapshot = buildDatawxqSnapshot({
-  metaCommanders: readRequired('meta_commanders.json'),
-  metaLineups: readRequired('meta_lineups.json'),
-  statsLineups: readRequired('stats_lineups.json'),
+  metaCommanders,
+  metaLineups,
+  statsLineups,
+  previousSnapshot,
   variantsDetail: readOptional('variants_detail.json'),
   shapeMeta: readOptional('_shape_meta.json'),
   cards,
@@ -60,5 +79,6 @@ console.log(
   `已写入 ${path.relative(ROOT, OUTPUT_PATH)} (${Buffer.byteLength(source, 'utf8')} bytes): ` +
   `版本 ${snapshot.meta.version || '未标'} · 棋手 ${snapshot.commanders.length} 位 · ` +
   `巅峰赛 ${snapshot.peak.length}/${snapshot.meta.peak.total} 套 (${snapshot.meta.peak.variantsTotal} 条变阵) · ` +
-  `万象大赛 ${snapshot.grandPrix.length}/${snapshot.meta.grandPrix.total} 套`,
+  `万象大赛 ${snapshot.grandPrix.length}/${snapshot.meta.grandPrix.total} 套` +
+  (preserveGrandPrix ? `（沿用 ${snapshot.meta.grandPrix.snapshotDate} 快照）` : ''),
 );

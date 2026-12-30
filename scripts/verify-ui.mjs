@@ -370,7 +370,15 @@ check('路线：卡图已加载', await ev(`(async () => { document.querySelecto
 check('路线：转型链接', await ev(`!!document.querySelector('.pv a[href="/r/mulan"]')`));
 check('路线：手机无横向溢出', await noOverflow());
 check('路线：历史 S2 样本不冒充当前路线表现', await ev(`document.querySelector('#route-s2-context .rs2note')?.textContent.includes('不代表完整路线表现')`));
-check('路线：最新实测对照保留快照日期并按主核筛出', await ev(`(() => { const s = document.querySelector('#route-live-context'); return !!s && s.textContent.includes(${JSON.stringify(LIVE_STATS.meta.peak.snapshotDate)}) && s.textContent.includes('不代表完整路线表现'); })()`));
+const peakSnapshotLabel = `巅峰赛${LIVE_STATS.meta.version ? ` ${LIVE_STATS.meta.version}` : ''} · ${LIVE_STATS.meta.peak.snapshotDate} 快照`;
+const grandPrixSnapshotLabel = `万象大赛 · ${LIVE_STATS.meta.grandPrix.snapshotDate} 快照`;
+check('路线：巅峰赛与万象大赛实测对照各自标明快照日期', await ev(`(() => {
+  const section = document.querySelector('#route-live-context');
+  const header = section?.querySelector('.hdr p')?.textContent || '';
+  return header.includes(${JSON.stringify(peakSnapshotLabel)}) &&
+    header.includes(${JSON.stringify(grandPrixSnapshotLabel)}) &&
+    section?.textContent.includes('不代表完整路线表现');
+})()`));
 async function checkRouteS2Context(route) {
   const records = compsData.currentSeason.records;
   const expected = records.filter((x) => x.heroes.includes(route.carry)).sort((a, b) => b.st.n - a.st.n || a.rosterKey.localeCompare(b.rosterKey, 'en'));
@@ -508,6 +516,15 @@ check('阵容：最新实测阵容默认展示巅峰赛并可切换万象大赛�
   document.querySelector('#live-mode-tabs [data-live-mode="peak"]').click();
   return peakN === ${LIVE_STATS.peak.length} && gpN === ${LIVE_STATS.grandPrix.length} && allN === ${LIVE_STATS.peak.length + LIVE_STATS.grandPrix.length};
 })()`));
+check('阵容：巅峰赛与万象大赛阵容卡片各自标明快照日期', await ev(`(() => {
+  const peak = document.querySelector('#live-comps [data-live-item][data-live-mode="peak"] .cphd .chip');
+  const grandPrix = document.querySelector('#live-comps [data-live-item][data-live-mode="grandPrix"] .cphd .chip');
+  const header = document.querySelector('#live-comps .hdr p')?.textContent || '';
+  return peak?.textContent.includes(${JSON.stringify(LIVE_STATS.meta.peak.snapshotDate)}) &&
+    grandPrix?.textContent.includes(${JSON.stringify(LIVE_STATS.meta.grandPrix.snapshotDate)}) &&
+    header.includes(${JSON.stringify(peakSnapshotLabel)}) &&
+    header.includes(${JSON.stringify(grandPrixSnapshotLabel)});
+})()`));
 check('阵容：实测阵容变阵按需渲染，展开后显示组内占比与换人', await ev(`(() => {
   const d = document.querySelector('#live-comps details.cpv');
   if (!d || d.querySelector('li') || !('lazyVariants' in d.dataset)) return false;
@@ -529,6 +546,14 @@ check('阵容页：数据说明打开后不显示来源品牌', await ev(`docume
 await sleep(250);
 check('阵容页：数据说明保留指标解释且不显示来源品牌', (await ev(`document.querySelector('#panel').textContent.includes('平均名次')`)) && await noSourceLabels());
 check('阵容页：数据说明明确组统计覆盖全部棋手并按快照分别展示', await ev(`(() => { const text = document.querySelector('#panel').textContent; return text.includes('阵容组成绩覆盖该组全部棋手') && text.includes('多个阵容码共享的统计只展示一次') && text.includes('不同日期的快照分别显示'); })()`));
+check('阵容页：数据说明按棋手、巅峰赛与万象大赛分别标明快照和时间窗口', await ev(`(() => {
+  const notes = [
+    ['commanders', ${JSON.stringify(`${LIVE_STATS.meta.commanders.mode} · ${LIVE_STATS.meta.commanders.snapshotDate} 快照 · 近 ${LIVE_STATS.meta.commanders.windowDays} 天`)}],
+    ['peak', ${JSON.stringify(`${peakSnapshotLabel} · 近 ${LIVE_STATS.meta.peak.windowDays} 天`)}],
+    ['grandPrix', ${JSON.stringify(`${grandPrixSnapshotLabel} · 近 ${LIVE_STATS.meta.grandPrix.windowDays} 天`)}],
+  ];
+  return notes.every(([key, label]) => document.querySelector('#panel [data-live-note="' + key + '"]')?.textContent.includes(label));
+})()`));
 await ev(`document.querySelector('#sheet').close()`);
 const publicTerm = publicLineupRecords.find((row) => row.name)?.name || '';
 const publicExpected = publicLineupRecords.filter((row) => compSearchMatch(row, publicTerm)).length;
