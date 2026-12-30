@@ -132,6 +132,8 @@ npm.cmd run import:datawxq -- --in ../out --version $peakVersion --include-grand
 
 所有已收录的棋手、英雄、装备和相关 ID 仍须与当前卡池匹配。若牌被改名或下架且旧实测明细无法匹配，校验会失败并提示对应快照日期和重导入办法。快照日期无效或晚于当前卡池时也会失败。本站当前校验能确认 ID 是否存在于当前卡池及其名称，不能核实早期卡池内的历史外键关系。
 
+导入完成后按[发布步骤](#9-发布)重新生成静态页和发布清单。阵容榜的首屏 HTML 会使用刚导入的各赛制快照。
+
 ## 可选历史维护 · 检索器
 
 ```sh
@@ -189,6 +191,7 @@ node scripts/build_readme_images.mjs      # 重做 docs/images/ 的横幅、设�
 ## 9. 发布
 
 ```sh
+npm run build:seo                 # 按当前路线、卡池、实测和公开数据生成静态正文与 sitemap
 python3 scripts/make_release.py   # 写 site/dist/release.json（每个文件的 SHA-256），打包到 releases/
 ```
 

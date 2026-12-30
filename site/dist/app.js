@@ -4,10 +4,11 @@ import { STAGES, BANS, ROUTES, TRAPS, RULES } from './data/plan.js';
 import { FACTS } from './data/facts.js';
 import { ICONS } from './data/icons.js';
 import { Glass, composeAnswer, composeParade } from './glass.js';
-import { SITE, SEO, routeSeo, playSeo } from './data/seo.js';
+import { NOINDEX, PAGES, SITE, SEO, pageSchema, routeSeo, playSeo } from './data/seo.js';
 import { PUBLIC_SOURCES } from './data/public-sources.js';
 import { LIVE_STATS } from './data/datawxq-snapshot.js';
 import { routeCombinations, routeWikiLineups, publicLineupActions, publicLineupStats, indexLineupRecords, liveLineupStats, routeLiveLineups } from './data/public-matches.js';
+import { renderCardReference, renderLordReference } from './data/card-reference.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -16,6 +17,7 @@ const STILL = /[?&]still\b/.test(location.search);
 const RM = STILL || matchMedia('(prefers-reduced-motion: reduce)').matches;
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
 const R = Object.fromEntries(ROUTES.map((r) => [r.id, r]));
+const FIXED_PATHS = new Map(PAGES.map(({ key, path }) => [key, path]));
 const F = FACTS.routes;
 const L = FACTS.lords;
 const view = $('#view');
@@ -38,16 +40,24 @@ function ensureComps() {
   if (compsLoaded) return Promise.resolve(COMPS);
   if (!compsPromise) {
     compsPromise = fetch('/data/comps.json')
-      .then((r) => r.json())
+      .then((response) => {
+        if (!response.ok) throw new Error(`历史阵容 HTTP ${response.status}`);
+        return response.json();
+      })
       .then((comps) => {
-        if (comps) {
-          COMPS = comps;
-          fixAssets(COMPS);
-          INDEXED_HISTORY_RECORDS = indexLineupRecords(COMPS.records || []);
-          INDEXED_S2_RECORDS = indexLineupRecords(COMPS.currentSeason?.records || []);
-          INDEXED_ALL_RECORDS = indexLineupRecords([...(COMPS.currentSeason?.records || []), ...(COMPS.records || [])]);
-          RETIRED_HEROES_SET = new Set(Object.keys(COMPS.meta?.retiredHeroes || {}));
+        const seasonRecords = comps?.currentSeason?.records ?? [];
+        if (!Array.isArray(comps?.records) || !Array.isArray(seasonRecords)) {
+          throw new Error('历史阵容格式无效');
         }
+        fixAssets(comps);
+        const historyIndex = indexLineupRecords(comps.records);
+        const seasonIndex = indexLineupRecords(seasonRecords);
+        const combinedIndex = indexLineupRecords([...seasonRecords, ...comps.records]);
+        COMPS = comps;
+        INDEXED_HISTORY_RECORDS = historyIndex;
+        INDEXED_S2_RECORDS = seasonIndex;
+        INDEXED_ALL_RECORDS = combinedIndex;
+        RETIRED_HEROES_SET = new Set(Object.keys(comps.meta?.retiredHeroes || {}));
         compsLoaded = true;
         return COMPS;
       })
@@ -665,7 +675,7 @@ async function showAnswer(ban, o = {}) {
 // ---------- 页面：路线列表 ----------
 function routesPage() {
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>同体系公开组合 · ${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
+    <div class="hdr"><div><h1 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h1><p>同体系公开组合 · ${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
     ${routeGroups()}
   </section>
   ${publicLineupsSection()}${wikiLineupsSection(PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10))}`;
@@ -770,6 +780,9 @@ function routePage(id) {
   }).join('');
   const stageHTML = STAGES.map((st) => stageCard(r, st)).join('');
   return `
+  <nav class="wrap seo-breadcrumb route-crumb" aria-label="面包屑"><ol>
+    <li><a href="/">首页</a></li><li><a href="/routes">路线攻略</a></li><li aria-current="page">${esc(r.name)}</li>
+  </ol></nav>
   <section class="rhero">
     <div class="stage" id="rstage"><canvas id="rgl" aria-hidden="true"></canvas></div>
     <div class="wrap in">
@@ -1035,9 +1048,13 @@ function lordsPage() {
     `<p class="src">${esc(liveSnapshotLabel(key))}（${meta.totalGames.toLocaleString()} 局次）</p>`
   )).join('');
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">棋手</h2><p>全对局统计包含未成型对局。公开组合按具体阵容统计。</p></div><button class="btn sm" data-owned>设置我有的棋手</button></div>
+    <div class="hdr"><div><h1 class="d" style="font-size:clamp(36px,5vw,64px)">棋手</h1><p>全对局统计包含未成型对局。公开组合按具体阵容统计。</p></div><button class="btn sm" data-owned>设置我有的棋手</button></div>
     ${scopes}
     <p class="src">公开组合 · ${esc(publicMeta.snapshotDate)} 快照 · ${publicScope()}</p>
+    <details class="quick-reference" id="lord-reference">
+      <summary>棋手技能和适配路线</summary>
+      <div class="seo-content">${renderLordReference(CARDS.lords, ROUTES)}</div>
+    </details>
     <div class="lgrid">${list.map(([n, v]) => {
     const row = lordCombinations(n)[0];
     const overall = LIVE_COMMANDER_SOURCES.map(({ key, meta, rows }) => {
@@ -1091,7 +1108,11 @@ function cardsPage() {
   const tabs = [['heroes', '英雄'], ['effects', '效果牌'], ['equipment', '装备'], ['talents', '天赋']];
   const facs = ['全部', ...new Set(CARDS.heroes.map((c) => c.faction).filter(Boolean))];
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">查牌</h2><p>官方卡面${CARDS.meta?.patch ? ` · ${esc(CARDS.meta.patch)} 快照` : ''}。点卡看效果和在哪些路线里用到。</p></div></div>
+    <div class="hdr"><div><h1 class="d" style="font-size:clamp(36px,5vw,64px)">查牌</h1><p>官方卡面${CARDS.meta?.patch ? ` · ${esc(CARDS.meta.patch)} 快照` : ''}。点卡看效果和在哪些路线里用到。</p></div></div>
+    <details class="quick-reference" id="card-reference">
+      <summary>常用卡牌效果速查</summary>
+      <div class="seo-content">${renderCardReference(CARDS, ROUTES)}</div>
+    </details>
     <div class="cfilter">
       <input id="cq" type="search" placeholder="搜名字或效果，比如「复生」" value="${esc(cq.q)}" autocomplete="off">
       <div class="seg" id="ctab">${tabs.map(([k, n]) => `<button data-ctab="${k}" class="${cq.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -1314,9 +1335,11 @@ function cpSearchControls() {
   const masters = [...new Set([
     ...records.flatMap((r) => r.lords || []),
     ...PUBLIC_SOURCES.whatsYour.combinations.map((combination) => combination.lord),
+    ...AVAILABLE_LIVE_LINEUP_MODES.flatMap((key) => LIVE_STATS[key].flatMap((row) => row.commanders.map(({ name }) => name))),
     ...LIVE_COMMANDER_SOURCES.flatMap(({ rows }) => [...rows.keys()]),
   ])].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
   return `<section class="wrap sec comp-search" aria-label="阵容筛选">
+    <div class="hdr"><h1 class="d">阵容榜</h1></div>
     <div class="comp-search-controls">
       <div class="comp-search-field"><label for="comp-search">搜索阵容名、英雄或棋手</label><input id="comp-search" type="search" placeholder="输入阵容名、英雄或棋手" autocomplete="off" aria-describedby="comp-search-status comp-search-empty"></div>
       <div class="comp-search-field"><label for="comp-lord">按棋手筛选</label><select id="comp-lord" aria-describedby="comp-search-status comp-search-empty"><option value="">全部棋手</option>${masters.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}</select></div>
@@ -1392,9 +1415,22 @@ function compsFill() {
   if (sections.publicPopular) sections.publicPopular.hidden = visibleCurrent === 0;
   if (sections.wikiLineups) sections.wikiLineups.hidden = visibleWiki === 0;
   if (sections.s2Comps) sections.s2Comps.hidden = visibleS2 === 0;
-  if (sections.historicalComps) sections.historicalComps.hidden = visibleHistory + visibleTopTen === 0;
+  if (sections.historicalComps) {
+    const hasHistory = groups.historical.length + groups.topTen.length > 0;
+    sections.historicalComps.hidden = hasHistory && visibleHistory + visibleTopTen === 0;
+  }
   if (sections.rank) sections.rank.hidden = visibleTopTen === 0;
-  if (status) status.textContent = `实测阵容 ${visibleLive} / ${liveScopeTotal} 套 · 公开榜 ${visibleCurrent} / ${groups.current.length} 套 · 知识库 ${visibleWiki} / ${groups.wiki.length} 套 · 历史 S2 ${visibleS2} / ${groups.s2.length} 套 · 历史前十 ${visibleTopTen} / ${groups.topTen.length} 套 · 历史 ${visibleHistory} / ${groups.historical.length} 套`;
+  if (status) {
+    const totals = [
+      `实测阵容 ${visibleLive} / ${liveScopeTotal} 套`,
+      `公开榜 ${visibleCurrent} / ${groups.current.length} 套`,
+      `知识库 ${visibleWiki} / ${groups.wiki.length} 套`,
+    ];
+    if (groups.s2.length) totals.push(`历史 S2 ${visibleS2} / ${groups.s2.length} 套`);
+    if (groups.topTen.length) totals.push(`历史前十 ${visibleTopTen} / ${groups.topTen.length} 套`);
+    if (groups.historical.length) totals.push(`历史 ${visibleHistory} / ${groups.historical.length} 套`);
+    status.textContent = totals.join(' · ');
+  }
   if (empty) empty.hidden = visibleLive + visibleCurrent + visibleWiki + visibleS2 + visibleHistory + visibleTopTen !== 0;
 }
 
@@ -1412,14 +1448,17 @@ function cpCurrentSeason() {
   </section>`;
 }
 
-function compsPage() {
+function cpHistoricalSection() {
   const m = COMPS.meta || {};
   const recs = COMPS.records || [];
   if (!recs.length) {
-    return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-      <h2 class="d">阵容</h2><p>阵容数据没有载入，刷新一下试试。</p></section>`;
+    return `<section id="historical-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
+      <div class="hdr"><div><h2 class="d">历史阵容</h2>
+        ${compsLoaded ? '<p>当前没有历史阵容存档。</p>' : '<p data-comp-history-unavailable>历史阵容暂时无法载入，刷新页面可重试。</p>'}
+      </div></div>
+    </section>`;
   }
-  return `${cpSearchControls()}${liveCompsSection()}${publicLineupsSection(false, PUBLIC_SOURCES.whatsYour.lineups.length)}${wikiLineupsSection(PUBLIC_SOURCES.wxqWiki.lineups, false)}${cpCurrentSeason()}<section id="historical-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
+  return `<section id="historical-comps" class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
     <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">历史阵容</h2><p>保留旧版官方社区阵容与 ${esc(String(m.statsFetchedAt || '').slice(0, 10))} 的统计快照，不与 S2 混算。</p></div></div>
     <div class="cpsum">共 ${recs.length} 套 · ${m.withStats || 0} 套有对局统计 · ${m.withVariants || 0} 套有变阵（${m.variantsTotal || 0} 条）${m.withRetiredHeroes ? ` · ${m.withRetiredHeroes} 套含下架牌，保留作历史记录` : ''}</div>
     ${cpRank()}
@@ -1430,16 +1469,23 @@ function compsPage() {
   </section>`;
 }
 
+function compsPage() {
+  return `${cpSearchControls()}${liveCompsSection()}
+    ${publicLineupsSection(false, PUBLIC_SOURCES.whatsYour.lineups.length)}
+    ${wikiLineupsSection(PUBLIC_SOURCES.wxqWiki.lineups, false)}
+    ${cpCurrentSeason()}${cpHistoricalSection()}`;
+}
+
 // ---------- 页面：规则 ----------
 function rulesPage() {
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">通用规则</h2><p>不管打哪套都适用。对局模式里会在对应阶段提醒。</p></div></div>
+    <div class="hdr"><div><h1 class="d" style="font-size:clamp(36px,5vw,64px)">通用规则</h1><p>不管打哪套都适用。对局模式里会在对应阶段提醒。</p></div></div>
     <div class="rules">${RULES.map(ruleCard).join('')}</div>
   </section>
   ${publicLineupsSection()}`;
 }
 
-function notFound() { return `<section class="wrap sec"><h2 class="d">没有这个页面</h2><p><a class="btn" href="/">回到开局</a></p></section>`; }
+function notFound() { return `<section class="wrap seo-content"><h1 class="d">没有这个页面</h1><p><a class="btn" href="/">回到开局</a></p></section>`; }
 
 // ---------- 抽屉 ----------
 function openSheet(html) {
@@ -1503,8 +1549,8 @@ function openPivot(id) {
 
 // ---------- 路由 ----------
 function parse() {
-  const p = location.pathname.replace(/\/+$/, '') || '/';
-  return { parts: p.split('/').filter(Boolean), q: new URLSearchParams(location.search) };
+  const p = location.pathname.replace(/\/+$/, '').replace(/\/index\.html$/, '');
+  return { parts: p ? p.slice(1).split('/') : [], q: new URLSearchParams(location.search) };
 }
 
 // 站内跳转统一走这里：换地址不刷新页面
@@ -1518,7 +1564,16 @@ let lastKey = '';
 let renderSeq = 0;
 function render(o = {}) {
   const { parts, q } = parse();
-  const [a, b] = parts;
+  const [firstPart, b] = parts;
+  const route = parts.length === 2 && Object.hasOwn(R, b) ? R[b] : null;
+  if (firstPart === 'route' && route) {
+    go('/r/' + route.id + location.search + location.hash, { replace: true });
+    return;
+  }
+  let a = 'miss';
+  if (!parts.length) a = undefined;
+  else if (parts.length === 1 && FIXED_PATHS.has(firstPart)) a = firstPart;
+  else if (route && (firstPart === 'r' || firstPart === 'play')) a = firstPart;
   if (routeNeedsComps(a) && !compsLoaded && !o._afterComps) {
     const seq = ++renderSeq;
     ensureComps().then(() => {
@@ -1553,7 +1608,6 @@ function render(o = {}) {
   }
   else if (a === 'cards') { html = cardsPage(); mount = cardsFill; }
   else if (a === 'rules') html = rulesPage();
-  else if (a === 'route') { go('/r/' + b, { replace: true }); return; }
   else html = notFound();
   const swap = () => {
     compsCache = null;
@@ -1561,31 +1615,64 @@ function render(o = {}) {
     if (!o.keepScroll && !(o.step && same)) window.scrollTo(0, 0);
     mount && mount();
     reveal();
-    setSeo(...seoFor(a, b));
+    setSeo(a === 'r' ? 'route' : a || 'home', route);
   };
   if (!RM && !o.step && !first && document.startViewTransition && !same) document.startViewTransition(swap);
   else swap();
   if (o.step && !RM) $$('#pstage > *').forEach((el, i) => el.animate([{ opacity: 0, transform: 'translateX(18px)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: i * 35, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
 }
 
-function seoFor(a, b) {
-  if (a === 'r' || a === 'route') return R[b] ? routeSeo(R[b].name) : SEO.routes;
-  if (a === 'play') return R[b] ? playSeo(R[b].name) : SEO.routes;
-  if (!a) return SEO.home;
-  return SEO[a] || SEO.miss;
+function setMeta(attr, name, content) {
+  let el = $(`meta[${attr}="${name}"]`, document.head);
+  if (content == null) {
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('meta');
+    el.setAttribute(attr, name);
+    document.head.append(el);
+  }
+  el.content = content;
 }
 
-function setSeo(title, desc) {
+function setSeo(key, route) {
+  const [title, desc] = key === 'route' ? routeSeo(route) : key === 'play' ? playSeo(route) : SEO[key];
+  let pagePath = FIXED_PATHS.get(key);
+  if (key === 'home') pagePath = '/';
+  if (key === 'route') pagePath = '/r/' + route.id;
+  if (key === 'play') pagePath = '/play/' + route.id;
+  const url = pagePath ? SITE + pagePath : null;
   document.title = title;
-  const set = (sel, attr, v) => { const el = document.head.querySelector(sel); if (el) el.setAttribute(attr, v); };
-  set('meta[name="description"]', 'content', desc);
-  set('meta[property="og:title"]', 'content', title);
-  set('meta[property="og:description"]', 'content', desc);
-  set('meta[name="twitter:title"]', 'content', title);
-  set('meta[name="twitter:description"]', 'content', desc);
-  const url = SITE + (location.pathname.replace(/\/+$/, '') || '/');
-  set('meta[property="og:url"]', 'content', url);
-  set('link[rel="canonical"]', 'href', url);
+  setMeta('name', 'description', desc);
+  setMeta('name', 'robots', key === 'play' || key === 'miss' ? NOINDEX : null);
+  setMeta('property', 'og:title', title);
+  setMeta('property', 'og:description', desc);
+  setMeta('property', 'og:url', url);
+  setMeta('name', 'twitter:title', title);
+  setMeta('name', 'twitter:description', desc);
+
+  let canonical = $('link[rel="canonical"]', document.head);
+  if (url) {
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.append(canonical);
+    }
+    canonical.href = url;
+  } else canonical?.remove();
+
+  const schema = pageSchema(key, route);
+  let schemaEl = $('#page-schema', document.head);
+  if (schema) {
+    if (!schemaEl) {
+      schemaEl = document.createElement('script');
+      schemaEl.id = 'page-schema';
+      schemaEl.type = 'application/ld+json';
+      document.head.append(schemaEl);
+    }
+    schemaEl.textContent = JSON.stringify(schema);
+  } else schemaEl?.remove();
 }
 
 let io;
@@ -1599,7 +1686,7 @@ function reveal() {
 // ---------- 事件 ----------
 // 站内链接（href="/..."）点击后走 pushState，不刷新页面；外链、新窗口、右键照常。
 document.addEventListener('click', (e) => {
-  if (e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!CARDS || e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const a = e.target.closest?.('a[href]');
   if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
   const href = a.getAttribute('href');
@@ -1714,7 +1801,7 @@ document.addEventListener('touchend', (e) => {
 }, { passive: true });
 addEventListener('scroll', () => $('#bar').classList.toggle('scrolled', scrollY > 8), { passive: true });
 // 浏览器前进/后退
-addEventListener('popstate', () => render());
+addEventListener('popstate', () => { if (CARDS) render(); });
 
 // ---------- 启动 ----------
 // 数据里的图片路径都写成 assets/…；深路径（/r/lvbu）下相对路径会解析错，统一补成根目录。
@@ -1731,16 +1818,16 @@ function fixAssets(o, seen = new Set()) {
 (async function boot() {
   // 旧哈希链接（#/r/xxx）换成新地址，分享出去的旧链接继续可用
   if (location.hash.startsWith('#/')) history.replaceState(null, '', location.hash.slice(1));
-  const initialPart = parse().parts[0];
+  const loadComps = routeNeedsComps(parse().parts[0]);
   const [cards, art] = await Promise.all([
     fetch('/data/cards.json').then((r) => r.json()),
     fetch('/data/art.json').then((r) => r.json()).catch(() => ({})),
-    routeNeedsComps(initialPart) ? ensureComps() : Promise.resolve(null),
+    loadComps ? ensureComps() : Promise.resolve(null),
   ]);
   CARDS = cards;
   ART = art.card || {};
   for (const o of [CARDS, ART, FACTS]) fixAssets(o);
   for (const k of ['talents', 'equipment', 'effects', 'heroes']) for (const c of cards[k]) BY[c.name] = { ...c, _k: k };
   if (document.fonts?.ready) await Promise.race([document.fonts.ready, new Promise((ok) => setTimeout(ok, 120))]);
-  render();
+  render({ _afterComps: loadComps });
 })();
