@@ -199,12 +199,15 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .home-top .ans { grid-area: ans; }
 .q h1 { font-size: clamp(36px, 4.6vw, 64px); margin: 4px 0 10px; }
 .q .hint { color: var(--ink2); margin: 0 0 20px; font-size: 15px; }
-.bans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.bans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border: 0; min-width: 0; margin: 0; padding: 0; }
+.bans-legend { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .ban {
-  display: flex; align-items: center; gap: 12px; height: 62px; padding: 0 16px; border-radius: 18px;
+  position: relative; display: flex; align-items: center; gap: 12px; height: 62px; padding: 0 16px; border-radius: 18px; cursor: pointer;
   background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 17px; font-weight: 600; text-align: left;
   transition: transform .18s cubic-bezier(.2, .7, .2, 1), background .22s, color .22s, border-color .22s, box-shadow .22s;
 }
+.ban input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ban:focus-within { outline: 3px solid var(--act); outline-offset: 3px; }
 .ban .emb { width: 30px; height: 30px; color: var(--f); transition: color .22s, transform .22s; }
 .ban:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--f) 42%, var(--border)); box-shadow: 0 1px 0 var(--shine) inset, 0 16px 32px -18px color-mix(in srgb, var(--f) 52%, transparent); }
 .ban:hover .emb { transform: scale(1.06); }
@@ -281,6 +284,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .rt .lds img { width: 30px; height: 30px; border-radius: 99px; margin-left: -7px; box-shadow: 0 0 0 2px var(--card); background: var(--card2); }
 .rt .lds img:first-child { margin-left: 0; }
 .rt-live { display: grid; gap: 4px; }
+.rt-metric { display: grid; gap: 5px; }
+.rt-combo-title, .rt-live-title { color: var(--ink3); font-size: 11px; font-weight: 650; letter-spacing: .035em; }
+.rt-public-metric { padding-bottom: 7px; border-bottom: 1px solid var(--line); }
+.live-popular-controls { display: flex; gap: 8px; overflow-x: auto; padding: 2px 3px 12px; }
+.live-popular-mode { min-height: 42px; flex: 0 0 auto; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card2); color: var(--ink2); font: inherit; font-size: 13.5px; cursor: pointer; transition: color .18s, background .18s, border-color .18s, box-shadow .18s; }
+.live-popular-mode.on { color: var(--ink); font-weight: 600; background: var(--card); border-color: var(--border); box-shadow: var(--shadow); }
+.live-popular-mode:focus-visible, .lord-start:focus-visible { outline: 2.5px solid var(--act); outline-offset: 3px; }
 
 /* 规则 */
 .rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 14px; }
@@ -317,6 +327,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* ---------- 路线页 ---------- */
 .rhero { position: relative; height: min(86svh, 800px); min-height: 560px; overflow: hidden; }
+
 .rhero .stage { position: absolute; inset: 0; border-radius: 0; border: 0; box-shadow: none; }
 .rhero .stage::before { display: none; }
 .rhero .in { position: relative; z-index: 2; height: 100%; display: flex; flex-direction: column; justify-content: end; padding-bottom: clamp(28px, 5vw, 56px); pointer-events: none; }
@@ -331,8 +342,16 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .lordpill img { width: 32px; height: 32px; border-radius: 99px; background: var(--card2); }
 .lordpill b { font-weight: 600; }
 .lordpill small { color: var(--ink3); font-size: 12.5px; }
+.lord-choice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+.lord-start { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 11px; border-radius: 999px; background: color-mix(in srgb, var(--card) 88%, transparent); border: 1px solid var(--border); box-shadow: var(--shadow); color: var(--ink2); font-size: 12.5px; white-space: nowrap; transition: color .18s, border-color .18s, background .18s; }
+.lord-start:hover { color: var(--ink); background: var(--card); border-color: var(--act); }
 .rhero .ruler { max-width: 400px; }
 .rhero .acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+@media (min-width: 761px) and (max-width: 920px) {
+  .rhero { height: auto; overflow: visible; }
+  .rhero .in { height: auto; min-height: 560px; padding-block: 44px 36px; }
+  .rhero .in > * { max-width: min(680px, 92vw); }
+}
 @media (max-width: 760px) {
   .rhero { height: auto; min-height: 0; overflow: visible; }
   .rhero .stage { position: relative; height: 72vw; min-height: 260px; }
@@ -517,6 +536,7 @@ body.playing .bar, body.playing .foot { display: none; }
 /* ---------- 阵容 ---------- */
 .cpsum { font-size: 14px; color: var(--ink3); margin-bottom: 20px; }
 .comp-search.sec { padding-top: clamp(24px, 4vw, 48px); padding-bottom: 0; }
+#comp-search, #public-popular, #wiki-lineups { scroll-margin-top: calc(var(--bar) + env(safe-area-inset-top, 0px) + 10px); }
 .comp-search-controls { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(180px, .8fr) auto; align-items: end; gap: 12px; }
 .comp-search-field { display: grid; gap: 5px; min-width: 0; }
 .comp-search-field label { color: var(--ink2); font-size: 13px; }

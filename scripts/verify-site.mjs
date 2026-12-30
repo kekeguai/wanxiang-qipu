@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateCardImages } from './lib/card-images.mjs';
 import { buildS2Comps } from './lib/s2-comps.mjs';
+import { checkPeakCommanderCoverage } from './lib/datawxq-card-snapshot.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const D = path.join(ROOT, 'site/dist');
 // 动态 import 只接受 file:/data:/node: URL；Windows 的 D:\… 会被 ESM loader 拒绝。
@@ -99,6 +100,11 @@ ok(/^\d{4}-\d{2}-\d{2}$/.test(wxqWiki?.snapshotDate || '') && wxqWiki?.lineupCou
 ok(PUBLIC_SOURCES.wxqWiki?.lineups?.length === wxqWiki?.collectedLineupCount && wxqWiki.collectedLineupCount > 0, '万象棋知识库公开条目数量');
 for (const row of PUBLIC_SOURCES.wxqWiki?.lineups || []) ok(row.key && row.name && row.uses >= 0 && row.heroes.length > 0 && /^https:\/\//.test(row.url), `万象棋知识库公开条目不完整 ${row.key}`);
 // 实测对局快照（datawxq-snapshot.js）：棋手全对局 + 巅峰赛 / 万象大赛阵容组与三神装校验
+const liveCardSnapshot = LIVE_STATS.meta?.cardSnapshot;
+const currentCardSnapshot = cards.meta?.snapshot;
+const liveReference = (valid, message) => {
+  if (!valid) ok(false, `${message}。实测卡池 ${liveCardSnapshot || '未记录'}，当前卡池 ${currentCardSnapshot || '未记录'}。请重新导出并导入与当前卡池兼容的 datawxq 快照。`);
+};
 const liveLordIds = new Map(cards.lords.map((l) => [String(l.id), l.name]));
 const liveLordNames = new Set(liveLordIds.values());
 const liveSpecialHeroes = new Set(['王维', '始祖熊灵']);
@@ -115,15 +121,20 @@ for (const [modeKey, expectedMode] of [['commanders', '巅峰赛'], ['grandPrixC
     `实测${expectedMode}棋手榜数量或总场次异常`);
   const hasMinimumCount = Number.isSafeInteger(meta.minimumCount) && meta.minimumCount > 0;
   ok(meta.minimumCount == null || hasMinimumCount, `实测${expectedMode}棋手榜 minimumCount 异常`);
-  // 巅峰赛棋手榜需要覆盖当前卡池，除非采集时明确设置过最低场次。
+  // 巅峰赛全量覆盖按导入卡池日期判断，已提供的棋手仍逐一校验 ID 和名称。
   if (modeKey === 'commanders') {
-    ok(rows.length === cards.lords.length || (rows.length < cards.lords.length && hasMinimumCount),
-      `实测${expectedMode}棋手数 ${rows.length} 与卡池 ${cards.lords.length} 不符`);
+    const coverage = checkPeakCommanderCoverage({
+      cardSnapshot: liveCardSnapshot, currentSnapshot: currentCardSnapshot,
+      count: rows.length, cardCount: cards.lords.length, minimumCount: meta.minimumCount,
+      cardCountAtImport: meta.cardCountAtImport,
+    });
+    if (coverage.error) ok(false, coverage.error);
+    if (coverage.notice) console.warn(coverage.notice);
   }
   const ids = new Set();
   for (const row of rows) {
     const { id, name, count, avg, first, top3 } = row ?? {};
-    ok(liveLordIds.has(id) && liveLordIds.get(id) === name, `实测${expectedMode}棋手未知或 ID 不匹配 ${name}`);
+    liveReference(liveLordIds.has(id) && liveLordIds.get(id) === name, `实测${expectedMode}棋手未知或 ID 不匹配 ${name}`);
     ok(!ids.has(id), `实测${expectedMode}棋手重复 ${name}`);
     ids.add(id);
     ok(Number.isSafeInteger(count) && count > 0 && Number.isFinite(avg) && avg >= 1 && avg <= 6 &&
@@ -142,14 +153,17 @@ for (const [modeKey, expectedMode] of [['peak', '巅峰赛'], ['grandPrix', '万
   ok(variantRows.length === 0 || Number.isFinite(Date.parse(meta?.variantsCapturedAt)),
     `实测 ${expectedMode} 变阵快照时间异常`);
   for (const row of rows) {
-    ok(row.key && row.heroes?.length > 0 && row.heroes.every((h) => heroNames.has(h)), `实测 ${expectedMode} 英雄不在现役卡池 ${row.key}`);
+    liveReference(row.key && row.heroes?.length > 0 && row.heroes.every((h) => heroNames.has(h)), `实测 ${expectedMode} 英雄不在现役卡池 ${row.key}`);
     ok(Number.isInteger(row.count) && row.count > 0 && row.avg >= 1 && row.avg <= 6 && row.first >= 0 && row.first <= row.top3 && row.top3 <= 1, `实测 ${expectedMode} 统计越界 ${row.key}`);
-    for (const cmd of row.commanders || []) ok(liveLordNames.has(cmd.name) && Number.isInteger(cmd.count) && cmd.count > 0, `实测 ${expectedMode} 棋手异常 ${row.key} ${cmd.name}`);
-    for (const g of row.gear || []) ok(heroNames.has(g.hero) && g.items?.length > 0 && g.items.every((it) => equipmentNames.has(it)), `实测 ${expectedMode} 推荐装备异常 ${row.key} ${g.hero}`);
+    for (const cmd of row.commanders || []) {
+      liveReference(liveLordNames.has(cmd.name), `实测 ${expectedMode} 棋手未知 ${row.key} ${cmd.name}`);
+      ok(Number.isInteger(cmd.count) && cmd.count > 0, `实测 ${expectedMode} 棋手场次异常 ${row.key} ${cmd.name}`);
+    }
+    for (const g of row.gear || []) liveReference(heroNames.has(g.hero) && g.items?.length > 0 && g.items.every((it) => equipmentNames.has(it)), `实测 ${expectedMode} 推荐装备异常 ${row.key} ${g.hero}`);
     if (Array.isArray(row.vars)) {
       for (const v of row.vars) {
         ok(v.add.length + v.rem.length >= 1 && Number.isInteger(v.n) && v.n > 0 && v.m >= 1 && v.m <= 6, `实测 ${expectedMode} 变阵异常 ${row.key}`);
-        for (const h of [...v.add, ...v.rem]) ok(heroNames.has(h) || liveSpecialHeroes.has(h), `实测 ${expectedMode} 变阵英雄未知 ${row.key} ${h}`);
+        for (const h of [...v.add, ...v.rem]) liveReference(heroNames.has(h) || liveSpecialHeroes.has(h), `实测 ${expectedMode} 变阵英雄未知 ${row.key} ${h}`);
       }
     } else ok(row.vars === null, `实测 ${expectedMode} vars 类型异常 ${row.key}`);
   }

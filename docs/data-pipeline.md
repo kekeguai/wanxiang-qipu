@@ -102,9 +102,13 @@ node scripts/fetch_stats.mjs --game-type 2 --gap 30000 --settle 3000 --first-wai
 ### 从本地快照更新巅峰赛
 
 当两份本地阵容文件都是同一批巅峰赛数据时，使用 `--preserve-grand-prix` 导入棋手榜、巅峰赛阵容与变阵。
+每次导入先检查本次 `meta_commanders.json` 的 `filters.version`，确认是本次 UI 导出的官方卡池版本号且格式为 `vYYMMDD`；不要复用上次运行的版本。导入时把这次核对出的值放入 `--version`。`_shape_meta.json` 里的页面查询参数可能来自较早或不同页面的筛选状态，不能据此沿用固定版本。
 
-```sh
-npm run import:datawxq -- --in ../out --version v261226 --preserve-grand-prix
+```powershell
+$version = (Get-Content -Raw '..\out\meta_commanders.json' | ConvertFrom-Json).filters.version
+if ($version -notmatch '^v\d{6}$') { throw "请先核对本次导出的 filters.version：$version" }
+Write-Output "已从本次棋手榜导出核对版本 $version"
+npm.cmd run import:datawxq -- --in ../out --version $version --preserve-grand-prix
 ```
 
 导入器校验巅峰赛模式、阵容总条数和样本数，并比较 `meta_lineups.json` 与 `stats_lineups.json` 中用于发布的记录。万象大赛沿用现有快照。
@@ -112,12 +116,21 @@ npm run import:datawxq -- --in ../out --version v261226 --preserve-grand-prix
 ### 从同一目录更新巅峰赛和万象大赛
 
 两套导出同存时，巅峰赛文件沿用原名，万象大赛文件带 `-万象大赛.json` 后缀。
+更新两个模式时，分别核对 `meta_commanders.json` 和 `meta_commanders-万象大赛.json` 的 `filters.version` 并确认它们属于本次导出同一卡池版本。导入 `--version` 使用核对后的共同值。
 
-```sh
-npm run import:datawxq -- --in ../out --version v261226 --include-grand-prix
+```powershell
+$peakVersion = (Get-Content -Raw '..\out\meta_commanders.json' | ConvertFrom-Json).filters.version
+$grandPrixVersion = (Get-Content -Raw '..\out\meta_commanders-万象大赛.json' | ConvertFrom-Json).filters.version
+if ($peakVersion -notmatch '^v\d{6}$' -or $grandPrixVersion -ne $peakVersion) { throw "两份棋手榜卡池版本未核对一致：巅峰 $peakVersion，万象大赛 $grandPrixVersion" }
+Write-Output "已从两份本次棋手榜导出核对共同版本 $peakVersion"
+npm.cmd run import:datawxq -- --in ../out --version $peakVersion --include-grand-prix
 ```
 
 两种模式均需提供各自的 `meta_lineups`、`stats_lineups`、`variants_detail` 和 `meta_commanders` 文件。导入器核对各模式的阵容条数、样本数和发布记录，检查变阵的模式、时间窗、场次门槛、请求覆盖和父阵容场次。棋手榜请求版本和阵容筛选版本分别记录。
+
+导入器要求不限场次的巅峰赛棋手榜覆盖并逐个匹配当次官方卡池的棋手 ID 和名称，然后把当时核验的 `cardCountAtImport` 保存到 `meta.commanders`。站点校验会比较实测数据的 `cardSnapshot` 和当前官方卡池的 `meta.snapshot`。旧版快照低于当前棋手数时，只有记录的导入时棋手数与该快照的实测条数一致，才会保留旧快照并提示两边日期和数量。不限场次的导入快照缺少这项完整覆盖证明时须先重新导入。最低场次筛选仍按记录的筛选口径接受缺席棋手。
+
+所有已收录的棋手、英雄、装备和相关 ID 仍须与当前卡池匹配。若牌被改名或下架且旧实测明细无法匹配，校验会失败并提示对应快照日期和重导入办法。快照日期无效或晚于当前卡池时也会失败。本站当前校验能确认 ID 是否存在于当前卡池及其名称，不能核实早期卡池内的历史外键关系。
 
 ## 可选历史维护 · 检索器
 

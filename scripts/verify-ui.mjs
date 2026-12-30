@@ -148,6 +148,15 @@ const goHash = async (h, wait = 1600) => {
   await waitForPage(expectedPath);
 };
 const noOverflow = async () => ev(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`);
+async function clickVisible(selector) {
+  const point = await ev(`(() => {
+    const rect = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
+    return rect && { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  if (!point) throw new Error(`找不到要点击的控件 ${selector}`);
+  await send('Input.dispatchMouseEvent', { ...point, type: 'mousePressed', button: 'left', buttons: 1, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { ...point, type: 'mouseReleased', button: 'left', clickCount: 1 });
+}
 const results = []; const check = (name, ok, detail = '') => results.push([ok ? 'PASS' : 'FAIL', name, detail]);
 const txt = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.textContent.trim()`);
 
@@ -325,9 +334,48 @@ async function checkWikiLineupRanking(page, expected) {
       const row = expected[i];
       const uses = row.uses >= 10000 ? `${(row.uses / 10000).toFixed(row.uses >= 1e6 ? 0 : 1)} 万` : row.uses.toLocaleString();
       return key === row.key && JSON.stringify(stats) === JSON.stringify([
-        `社区使用 ${uses}`, `玩家评分 ${row.score?.toFixed(1) ?? '待评分'}`, `赞 ${row.likes?.toLocaleString() ?? '—'}`,
+        `社区使用 约 ${uses} 次`, `玩家评分 ${row.score?.toFixed(1) ?? '待评分'}`, `赞 ${row.likes?.toLocaleString() ?? '—'}`,
       ]);
     }));
+}
+async function checkMoreLineups(page) {
+  for (const [board, section, total] of [
+    ['public', 'public-popular', PUBLIC_SOURCES.whatsYour.lineups.length],
+    ['wiki', 'wiki-lineups', PUBLIC_SOURCES.wxqWiki.lineups.length],
+  ]) {
+    const actual = await ev(`(() => {
+      const link = document.querySelector(${JSON.stringify(`#${section} .hdr a[data-board-more="${board}"]`)});
+      return link && { href: link.getAttribute('href'), text: link.textContent.trim() };
+    })()`);
+    check(`${page}：${board === 'public' ? '公开榜' : '社区榜'}可直达完整列表`,
+      actual?.href === `/comps#${section}` && actual.text.includes('查看全部') && actual.text.includes(String(total)), JSON.stringify(actual));
+  }
+}
+async function checkLineupBoardLanding(label, sectionId, cardClass, total) {
+  const started = await ev(`(() => {
+    const section = document.getElementById(${JSON.stringify(sectionId)});
+    section?.querySelector('a[data-board-more]')?.click();
+    return location.pathname === '/comps';
+  })()`);
+  if (started) await waitForPage('/comps');
+  let headingVisible = false;
+  for (let attempt = 0; started && attempt < 30 && !headingVisible; attempt++) {
+    headingVisible = await ev(`(() => {
+      const rect = document.getElementById(${JSON.stringify(sectionId)})?.querySelector('h2')?.getBoundingClientRect();
+      return !!rect && rect.bottom < innerHeight && rect.bottom > 0;
+    })()`);
+    if (!headingVisible) await sleep(100);
+  }
+  const landing = await ev(`(() => {
+    const section = document.getElementById(${JSON.stringify(sectionId)});
+    return {
+      hash: location.hash,
+      cards: section?.querySelectorAll(${JSON.stringify(`.${cardClass}:not([hidden])`)}).length,
+      headingVisible: (() => { const rect = section?.querySelector('h2')?.getBoundingClientRect(); return !!rect && rect.bottom < innerHeight && rect.bottom > 0; })(),
+      shown: section && !section.hidden,
+    };
+  })()`);
+  check(label, started && landing?.hash === '#' + sectionId && landing.cards === total && landing.headingVisible && landing.shown, JSON.stringify(landing));
 }
 async function checkPublicSources(page) {
   await checkPublicLineupRanking(page, publicLineupExpected);
@@ -344,22 +392,141 @@ async function checkPublicSources(page) {
 }
 
 // ---- 开局 ----
+const observeAnswerChildren = () => ev(`(() => {
+  const answer = document.querySelector('#ans');
+  const children = [...answer.children];
+  let changes = 0;
+  const observer = new MutationObserver((records) => { changes += records.length; });
+  observer.observe(answer, { childList: true });
+  window.__answerChildChanges = () => {
+    changes += observer.takeRecords().length;
+    observer.disconnect();
+    return { changes, sameChildren: answer.children.length === children.length &&
+      children.every((child, i) => answer.children[i] === child) };
+  };
+})()`);
 await go('/'); await ev(`localStorage.clear()`); await go('/');
 check('开局：5 个禁用 + 还没看到', await ev(`document.querySelectorAll('.ban').length`) === 6);
 check('开局：默认「还没看到」并直接给方案', await ev(`document.querySelector('[data-ban="未知"]').classList.contains('on')`) && (await txt('#ans h2')) === '大河开团射');
-await ev(`document.querySelector('[data-ban="三分之地"]').click()`); await sleep(500);
+const nextBan = await ev(`(() => {
+  const radios = [...document.querySelectorAll('.bans input[name="ban"]')];
+  const selected = radios.findIndex((radio) => radio.checked);
+  if (radios.length !== 6 || selected < 0 || !radios.every((radio) => radio.type === 'radio' && radio.labels.length)) return null;
+  radios[selected].focus();
+  return radios[(selected - 1 + radios.length) % radios.length].value;
+})()`);
+await sleep(650);
+const keyboardRoute = ROUTES.find((route) => route.id === FACTS.bans[nextBan]?.[0]?.id);
+const keyboardLord = keyboardRoute?.lords[0];
+const keyboardArt = FACTS.lords[keyboardLord]?.img;
+const keyboardVisual = await ev(`(() => {
+  const stage = document.querySelector('#stage');
+  const still = stage?.querySelector('img.still');
+  if (still) return { kind: 'still', src: still.src };
+  const canvas = stage?.querySelector('canvas#gl');
+  const gl = canvas?.getContext('webgl2');
+  if (!gl) return { kind: 'missing', src: null };
+  const nativeTexImage2D = gl.texImage2D.bind(gl);
+  const uploads = [];
+  try {
+    gl.texImage2D = (...args) => {
+      const source = args.at(-1);
+      if (source instanceof HTMLCanvasElement && source !== canvas && gl.getParameter(gl.ACTIVE_TEXTURE) === gl.TEXTURE1) {
+        try { uploads.push(source.toDataURL()); } catch { uploads.push(''); }
+      }
+      return nativeTexImage2D(...args);
+    };
+  } catch { return { kind: 'unhooked', src: null }; }
+  if (gl.texImage2D === nativeTexImage2D) return { kind: 'unhooked', src: null };
+  window.__keyboardArtUploads = uploads;
+  return { kind: 'canvas', count: uploads.length };
+})()`);
+if (nextBan) {
+  const arrow = { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 };
+  await send('Input.dispatchKeyEvent', { ...arrow, type: 'keyDown' });
+  await send('Input.dispatchKeyEvent', { ...arrow, type: 'keyUp' });
+}
+await sleep(650);
+check('开局：方向键切换禁用后更新推荐并保留可见焦点', !!keyboardRoute && await ev(`(() => {
+  const checked = [...document.querySelectorAll('.bans input[name="ban"]:checked')];
+  const radio = checked[0];
+  const label = radio?.closest('.ban');
+  const rect = label?.getBoundingClientRect();
+  return checked.length === 1 && radio === document.activeElement && radio.matches(':focus-visible') &&
+    radio.value === ${JSON.stringify(nextBan)} && rect.top >= document.querySelector('#bar').getBoundingClientRect().bottom &&
+    rect.bottom <= innerHeight &&
+    label.classList.contains('on') && document.querySelectorAll('.ban.on').length === 1 &&
+    new URLSearchParams(location.search).get('ban') === radio.value &&
+    document.querySelector('#ans h2')?.textContent === ${JSON.stringify(keyboardRoute.name)} &&
+    document.querySelector('#ans .for b')?.textContent === ${JSON.stringify(keyboardLord)};
+})()`), nextBan);
+if (keyboardVisual.kind === 'still') check('开局：方向键切换禁用后静态插画同步到推荐棋手', !!keyboardArt && await ev(`
+  document.querySelector('#stage img.still')?.src === new URL(${JSON.stringify(keyboardArt)}, location.origin).href`), keyboardLord);
+else if (keyboardVisual.kind === 'canvas') {
+  const firstArt = await ev(`(() => {
+    const uploads = window.__keyboardArtUploads || [];
+    if (uploads.length <= ${keyboardVisual.count}) return false;
+    window.__keyboardArtFirst = uploads.at(-1);
+    return Boolean(window.__keyboardArtFirst);
+  })()`);
+  check('开局：方向键切换禁用后棋手插画有 Canvas 图层上传', firstArt, JSON.stringify({ countBefore: keyboardVisual.count }));
+  const nextCanvasBan = await ev(`(() => {
+    const radios = [...document.querySelectorAll('.bans input[name="ban"]')];
+    const selected = radios.findIndex((radio) => radio.checked);
+    return radios[(selected + 1) % radios.length]?.value || null;
+  })()`);
+  if (nextCanvasBan) {
+    const arrowRight = { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 };
+    await send('Input.dispatchKeyEvent', { ...arrowRight, type: 'keyDown' });
+    await send('Input.dispatchKeyEvent', { ...arrowRight, type: 'keyUp' });
+    let changedArt = false;
+    for (let attempt = 0; attempt < 30 && !changedArt; attempt++) {
+      changedArt = await ev(`(() => {
+        const uploads = window.__keyboardArtUploads || [];
+        if (!uploads.length) return false;
+        const latest = uploads.at(-1);
+        return Boolean(latest && latest !== window.__keyboardArtFirst);
+      })()`);
+      if (!changedArt) await sleep(100);
+    }
+    check('开局：方向键切换到不同路线时 Canvas 插画同步变化', !!nextCanvasBan && changedArt, nextCanvasBan);
+  }
+} else check('开局：静态或 Canvas 插画层可用', keyboardVisual.kind === 'unhooked', keyboardVisual.kind);
+await go('/', 500);
+await observeAnswerChildren();
+await clickVisible('[data-ban="未知"]'); await sleep(650);
+const repeatedAnswerView = await ev(`(() => {
+  const selected = document.querySelector('.bans input[name="ban"]:checked');
+  const button = document.querySelector('#ans .acts .btn.go');
+  return {
+    ...window.__answerChildChanges(),
+    selected: selected?.value,
+    startTop: button?.getBoundingClientRect().top ?? -1,
+    startBottom: button?.getBoundingClientRect().bottom ?? Infinity,
+    barBottom: document.querySelector('#bar').getBoundingClientRect().bottom,
+    height: innerHeight,
+  };
+})()`);
+check('开局：鼠标重复点击已选禁用时滚到开始按钮且保留现有推荐', repeatedAnswerView?.selected === '未知' &&
+  repeatedAnswerView.changes === 0 && repeatedAnswerView.sameChildren && repeatedAnswerView.startTop >= repeatedAnswerView.barBottom &&
+  repeatedAnswerView.startBottom <= repeatedAnswerView.height, JSON.stringify(repeatedAnswerView));
+await go('/', 500);
+await observeAnswerChildren();
+await clickVisible('[data-ban="三分之地"]'); await sleep(500);
+const changedAnswer = await ev('window.__answerChildChanges()');
+check('开局：鼠标换选禁用只更新一次推荐', changedAnswer?.changes === 1 && !changedAnswer.sameChildren, JSON.stringify(changedAnswer));
 check('开局：禁三分 → 香香 · 大河开团射', (await txt('#ans .for b')) === '香香' && (await txt('#ans h2')) === '大河开团射', await txt('#ans h2'));
 const answerView = await ev(`(() => { const answer = document.querySelector('#ans'); const title = answer.querySelector('h2'); const button = answer.querySelector('.acts .btn.go'); return { top: title.getBoundingClientRect().top, barBottom: document.querySelector('#bar').getBoundingClientRect().bottom, startBottom: button.getBoundingClientRect().bottom, height: innerHeight, text: answer.querySelector('.share').textContent }; })()`);
 check('开局：手机选禁用后滚到推荐，首屏能看到开始按钮', answerView.top >= answerView.barBottom - 1 && answerView.top < answerView.height && answerView.startBottom <= answerView.height, JSON.stringify(answerView));
 check('开局：解释默认首推的攻略顺序和棋手适配理由', answerView.text.includes('按本局禁用对应的攻略顺序推荐') && answerView.text.includes('低阶英雄越多，弩炮越强') && answerView.text.includes('组合成绩供参考'));
 await size(1440, 900);
 await ev('window.scrollTo(0, 0)');
-await ev('document.querySelectorAll(".ban:not(.none)")[0].click()'); await sleep(500);
+await clickVisible('.ban:not(.none):nth-of-type(1)'); await sleep(500);
 const desktopAnswerView = await ev('(() => { const button = document.querySelector("#ans .acts .btn.go"); return { top: button.getBoundingClientRect().top, bottom: button.getBoundingClientRect().bottom, barBottom: document.querySelector("#bar").getBoundingClientRect().bottom, height: innerHeight, scrollY }; })()');
 check('开局：电脑端轻微滚动后能看到开始对局', desktopAnswerView.scrollY > 0 && desktopAnswerView.scrollY < 500 && desktopAnswerView.top >= desktopAnswerView.barBottom && desktopAnswerView.bottom <= desktopAnswerView.height, JSON.stringify(desktopAnswerView));
 await size(1180, 760);
 await ev('window.scrollTo(0, 0)');
-await ev('document.querySelectorAll(".ban:not(.none)")[1].click()'); await sleep(500);
+await clickVisible('.ban:not(.none):nth-of-type(2)'); await sleep(500);
 const shortDesktopAnswerView = await ev('(() => { const button = document.querySelector("#ans .acts .btn.go"); return { top: button.getBoundingClientRect().top, bottom: button.getBoundingClientRect().bottom, barBottom: document.querySelector("#bar").getBoundingClientRect().bottom, height: innerHeight, scrollY }; })()');
 check('开局：较矮电脑视口轻微滚动后能看到开始对局', shortDesktopAnswerView.scrollY > 0 && shortDesktopAnswerView.scrollY < 500 && shortDesktopAnswerView.top >= shortDesktopAnswerView.barBottom && shortDesktopAnswerView.bottom <= shortDesktopAnswerView.height, JSON.stringify(shortDesktopAnswerView));
 await size(390, 844);
@@ -384,26 +551,79 @@ check('开局：备选 3 条', await ev(`document.querySelectorAll('#ans .alt').
 check('开局：开始对局带上棋手', (await ev(`document.querySelector('#ans .btn.go').getAttribute('href')`)).includes('/play/kaituan?lord='));
 check('开局：十套路线不再按旧版统计分档', await ev(`document.querySelectorAll('.rgrid .rt').length === 10 && document.querySelectorAll('.tgroup').length === 0`));
 await checkPublicSources('开局');
-const homeLiveExpected = LIVE_STATS.peak.slice(0, 6).map(({ key, gear }) => ({
-  key,
-  mode: 'peak',
-  gear: (gear || []).map(({ hero, items }) => ({ hero, items })),
-}));
-check('开局：最新实测热门阵容按巅峰赛快照展示阵容与推荐装备', await ev(`(() => {
-  const expected = ${JSON.stringify(homeLiveExpected)};
-  const section = document.querySelector('#live-popular');
-  if (!expected.length) return !section;
-  const actual = [...(section?.querySelectorAll('.live-cp') || [])].map((card) => ({
-    key: card.dataset.rosterKey,
-    mode: card.dataset.liveMode,
-    gear: [...card.querySelectorAll('.cp-gear-row')].map((unit) => ({
-      hero: unit.querySelector('.cp-gear-hero')?.textContent.trim(),
-      items: [...unit.querySelectorAll('.sm-item')].map((item) => item.textContent.trim()),
-    })),
+await checkMoreLineups('开局');
+await checkLineupBoardLanding('开局：点击公开榜入口定位完整榜单', 'public-popular', 'public-lineup', PUBLIC_SOURCES.whatsYour.lineups.length);
+await go('/');
+await checkLineupBoardLanding('开局：点击社区榜入口定位完整榜单', 'wiki-lineups', 'wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.length);
+await go('/');
+for (const mode of liveLineupModes.filter((key) => LIVE_STATS[key]?.length)) {
+  const meta = LIVE_STATS.meta[mode];
+  const expected = LIVE_STATS[mode].slice(0, 6).map(({ key, gear }) => ({
+    key,
+    mode,
+    gear: (gear || []).map(({ hero, items }) => ({ hero, items })),
   }));
-  return section?.querySelector('.hdr p')?.textContent.includes(${JSON.stringify(LIVE_STATS.meta.peak.snapshotDate)}) &&
-    JSON.stringify(actual) === JSON.stringify(expected);
-})()`));
+  const actual = await ev(`(() => {
+    const section = document.querySelector('#live-popular');
+    const button = section?.querySelector('[data-popular-mode="${mode}"]');
+    if (!button) return null;
+    button.click();
+    return {
+      pressed: [...section.querySelectorAll('[data-popular-mode][aria-pressed="true"]')].map((el) => el.dataset.popularMode),
+      label: button.textContent,
+      summary: section.querySelector('#home-live-summary')?.textContent || '',
+      href: section.querySelector('[data-popular-all]')?.getAttribute('href'),
+      cards: [...section.querySelectorAll('#home-live-cards .live-cp:not([hidden])')].map((card) => ({
+        key: card.dataset.rosterKey,
+        mode: card.dataset.liveMode,
+        gear: [...card.querySelectorAll('.cp-gear-row')].map((unit) => ({
+          hero: unit.querySelector('.cp-gear-hero')?.textContent.trim(),
+          items: [...unit.querySelectorAll('.sm-item')].map((item) => item.textContent.trim()),
+        })),
+      })),
+    };
+  })()`);
+  check(`开局：切到${meta.mode}后展示该快照的热门阵容与推荐装备`, actual?.pressed.length === 1 && actual.pressed[0] === mode &&
+    actual.label.includes(meta.mode) && actual.label.includes(meta.snapshotDate) && actual.summary.includes(meta.snapshotDate) &&
+    actual.summary.includes(`近 ${meta.windowDays} 天`) && actual.href === `/comps?mode=${mode}#comp-search` &&
+    JSON.stringify(actual.cards) === JSON.stringify(expected));
+}
+if (LIVE_STATS.grandPrix?.length) {
+  await go('/comps', 500);
+  await ev(`document.querySelector('[data-nav="home"]').click()`);
+  await waitForPage('/');
+  const fromHome = await ev(`(() => {
+    document.querySelector('[data-popular-mode="grandPrix"]')?.click();
+    document.querySelector('[data-popular-all]')?.click();
+    return location.pathname === '/comps';
+  })()`);
+  const matchesGrandPrix = () => ev(`(() => {
+    const cards = [...document.querySelectorAll('#live-comps .live-cp:not([hidden])')];
+    return new URLSearchParams(location.search).get('mode') === 'grandPrix' && location.hash === '#comp-search' &&
+      !!document.querySelector('#comp-search') &&
+      document.querySelector('#live-mode-tabs [aria-pressed="true"]')?.dataset.liveMode === 'grandPrix' &&
+      cards.length === ${LIVE_STATS.grandPrix.length} && cards.every((card) => card.dataset.liveMode === 'grandPrix') &&
+      cards[0]?.dataset.rosterKey === ${JSON.stringify(LIVE_STATS.grandPrix[0].key)};
+  })()`);
+  if (fromHome) await waitForPage('/comps');
+  check('开局：万象大赛全榜入口保留赛制并显示首条对应阵容', fromHome && await matchesGrandPrix());
+  if (fromHome) {
+    await ev('history.back()');
+    await waitForPage('/');
+    await ev('history.back()');
+    await waitForPage('/comps');
+    check('阵容：从万象大赛全榜后退两次，默认阵容页恢复巅峰赛', await ev(`(() => {
+      const cards = [...document.querySelectorAll('#live-comps .live-cp:not([hidden])')];
+      return !new URLSearchParams(location.search).has('mode') && !location.hash &&
+        document.querySelector('#live-mode-tabs [aria-pressed="true"]')?.dataset.liveMode === 'peak' &&
+        cards.length === ${LIVE_STATS.peak.length} && cards.every((card) => card.dataset.liveMode === 'peak');
+    })()`));
+    await go('/comps?mode=grandPrix#comp-search', 500);
+    check('阵容：直接打开带赛制的链接时保留万象大赛筛选', await matchesGrandPrix());
+  }
+  await go('/?ban=河洛', 500);
+}
+await ev(`document.querySelector('[data-popular-mode="peak"]')?.click()`);
 check('开局：手机无横向溢出', await noOverflow());
 // 我的棋手
 await ev(`document.querySelector('[data-owned]').click()`); await sleep(300);
@@ -445,8 +665,14 @@ check('路线：巅峰赛与万象大赛实测对照各自标明快照日期', a
   const section = document.querySelector('#route-live-context');
   const header = section?.querySelector('.hdr p')?.textContent || '';
   return header.includes(${JSON.stringify(peakSnapshotLabel)}) &&
-    header.includes(${JSON.stringify(grandPrixSnapshotLabel)}) &&
-    section?.textContent.includes('统计单位为终局阵容组');
+    header.includes(${JSON.stringify(grandPrixSnapshotLabel)});
+})()`));
+check('路线：公开组合与实测终局组分别说明统计对象和排序', await ev(`(() => {
+  const live = document.querySelector('#route-live-context .rs2note')?.textContent || '';
+  const combo = document.querySelector('#route-public-context .hdr p')?.textContent || '';
+  return live.includes('主核') && live.includes('重合 5 张不同英雄') && live.includes('适配棋手') &&
+    live.includes('按场次从多到少') && live.includes('最多展示 3 套') && live.includes('按终局阵容组计算') &&
+    combo.includes('棋手 × 阵容');
 })()`));
 function expectedLiveRouteRows(route, mode) {
   const board = new Set(route.board.map(({ h }) => h));
@@ -487,9 +713,12 @@ async function checkRouteLiveContext(route, selectedLord = route.lords[0]) {
       const meta = LIVE_STATS.meta[expectedMode];
       return mode === expectedMode && key === row.key && label.includes(meta.mode) && label.includes(meta.snapshotDate) &&
         label.includes(`${meta.windowDays}天`) && JSON.stringify(stats) === JSON.stringify(liveMetricValues(row, '吃鸡'));
-    }) && actual.missing.length === missing.length && actual.missing.every(({ mode, label }, i) =>
-      mode === missing[i] && label.includes(LIVE_STATS.meta[mode].mode) && label.includes('暂未匹配到终局阵容')
-    ), JSON.stringify({ expected: expected.map(({ mode, row }) => [mode, row.key]), missing, actual: actual?.lineup }));
+    }) && actual.missing.length === missing.length && actual.missing.every(({ mode, label }, i) => {
+      const meta = LIVE_STATS.meta[mode];
+      return mode === missing[i] && label.includes(meta.mode) && label.includes('暂未匹配到终局阵容组') &&
+        label.includes('路线的使用率和成绩需另行统计') &&
+        (meta.minimumCount == null || label.includes(`收录门槛为每套至少 ${meta.minimumCount} 场`));
+    }), JSON.stringify({ expected: expected.map(({ mode, row }) => [mode, row.key]), missing, actual: actual?.lineup }));
   const commanders = liveCommanderModes.flatMap((mode) => {
     const row = LIVE_STATS[mode]?.find(({ name }) => name === selectedLord);
     return row ? [{ mode, row }] : [];
@@ -540,11 +769,61 @@ await ev(`document.querySelector('.lordpill').click()`); await sleep(400);
 check('棋手抽屉', await ev(`document.querySelector('#sheet').open && document.querySelector('#panel h2').textContent === '孙小宾' && document.querySelectorAll('#panel .skill').length >= 3`));
 await ev(`document.querySelector('#sheet').close()`);
 await go('/r/kaituan');
+for (const width of [820, 920]) {
+  await size(width, 760);
+  const layout = await ev(`(() => {
+    window.scrollTo(0, 0);
+    const hero = document.querySelector('.rhero');
+    const heading = hero.querySelector('h1');
+    const range = document.createRange();
+    range.selectNodeContents(heading);
+    const top = Math.max(hero.getBoundingClientRect().top, document.querySelector('#bar').getBoundingClientRect().bottom);
+    const bottom = Math.min(hero.getBoundingClientRect().bottom, innerHeight);
+    return { top, bottom, viewportWidth: innerWidth, lines: [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) };
+  })()`);
+  check(`路线：${width} × 760 首屏完整显示路线标题`, !!layout?.lines.length && layout.lines.every((line) =>
+    line.left >= 0 && line.right <= layout.viewportWidth && line.top >= layout.top && line.bottom <= layout.bottom), JSON.stringify(layout));
+}
+await size(390, 844);
 check('路线：只在有兼容阵容码时显示导入块', await ev(`!!document.querySelector('.code [data-code]')`) === !!FACTS.routes.kaituan.code);
 const kaituanRoute = ROUTES.find((route) => route.id === 'kaituan');
 const [selectedRouteLord, alternateRouteLord] = kaituanRoute.lords;
-check('路线：标出开始对局使用的棋手，其他棋手明确是资料入口', await ev(`(() => { const active = document.querySelector('.lordpill.current'); const other = [...document.querySelectorAll('.lordpill:not(.current)')]; const start = document.querySelector('.rhero .acts .btn.go'); return active?.querySelector('b')?.textContent === ${JSON.stringify(selectedRouteLord)} && active.querySelector('small')?.textContent.includes('当前使用') && new URL(start.href).searchParams.get('lord') === ${JSON.stringify(selectedRouteLord)} && other.length > 0 && other.every((button) => button.getAttribute('aria-label')?.includes('查看棋手资料')); })()`));
+check('路线：标出开始对局使用的棋手，保留详细资料入口', await ev(`(() => {
+  const active = document.querySelector('.lordpill.current');
+  const other = [...document.querySelectorAll('.lordpill:not(.current)')];
+  const start = document.querySelector('.rhero .acts .btn.go');
+  return active?.querySelector('b')?.textContent === ${JSON.stringify(selectedRouteLord)} &&
+    active.querySelector('small')?.textContent.includes('当前使用') &&
+    new URL(start.href).searchParams.get('lord') === ${JSON.stringify(selectedRouteLord)} &&
+    other.length === ${kaituanRoute.lords.length - 1} && other.every((button) => button.getAttribute('aria-label')?.includes('查看棋手资料'));
+})()`));
+const alternateLords = kaituanRoute.lords.filter((lord) => lord !== selectedRouteLord);
+for (const [width, height] of [[390, 844], [1440, 900]]) {
+  await size(width, height);
+  check(`路线：${width} 像素宽度下各备选棋手可直接开始`, await ev(`(() => {
+    const expected = ${JSON.stringify(alternateLords)};
+    const links = [...document.querySelectorAll('.rhero a[data-play-lord]')];
+    return links.length === expected.length && links.every((link, i) => {
+      const url = new URL(link.href);
+      link.scrollIntoView({ block: 'center' });
+      const rect = link.getBoundingClientRect();
+      return link.dataset.playLord === expected[i] && url.pathname === '/play/kaituan' &&
+        url.searchParams.get('lord') === expected[i] && url.searchParams.get('s') === '0' && link.textContent.includes('开局') &&
+        link.getAttribute('aria-label')?.includes(expected[i]) &&
+        rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth;
+    });
+  })()`));
+}
 if (alternateRouteLord) {
+  const ownershipBefore = await ev(`localStorage.getItem('wx.owned')`);
+  await ev(`localStorage.setItem('wx.play.kaituan', '6')`);
+  await ev(`document.querySelector(${JSON.stringify(`.rhero [data-play-lord="${alternateRouteLord}"]`)})?.click()`);
+  await sleep(600);
+  check('路线：点击备选棋手从第一步开局且不改收藏', await ev(`location.pathname === '/play/kaituan' &&
+    new URLSearchParams(location.search).get('lord') === ${JSON.stringify(alternateRouteLord)} &&
+    document.querySelector('.pbar .ti small')?.textContent === ${JSON.stringify(`${alternateRouteLord} · 第 1 / 7 步`)} &&
+    localStorage.getItem('wx.owned') === ${JSON.stringify(ownershipBefore)}`));
+  await ev(`localStorage.removeItem('wx.play.kaituan')`);
   await ev(`localStorage.setItem('wx.owned', ${JSON.stringify(JSON.stringify([alternateRouteLord]))})`);
   await go('/r/kaituan', 500);
   check('路线：优先使用已拥有的适配棋手', (await txt('.lordpill.current b')) === alternateRouteLord);
@@ -690,6 +969,11 @@ const lordOptions = await ev(`[...document.querySelectorAll('#comp-lord option')
 check('阵容：棋手筛选包含公开榜关联的全部棋手', publicLords.every((name) => lordOptions.includes(name)));
 const visiblePublicCounts = () => ev("(() => ({ current: [...document.querySelectorAll('#public-popular .public-lineup')].filter(x => !x.hidden).length, wiki: [...document.querySelectorAll('#wiki-lineups .wiki-lineup')].filter(x => !x.hidden).length }))()");
 check('阵容：公开榜和知识库全量可见', JSON.stringify(await visiblePublicCounts()) === JSON.stringify({ current: publicLineupRecords.length, wiki: wikiLineupRecords.length }));
+const lineupBoardActions = await ev(`(() => Object.fromEntries([ ...document.querySelectorAll('#public-popular .hdr a[data-board-more], #wiki-lineups .hdr a[data-board-more]') ]
+  .map((link) => [link.dataset.boardMore, { href: link.getAttribute('href'), text: link.textContent.trim() }])))()`);
+check('阵容：完整公开榜和社区榜提供返回筛选入口', lineupBoardActions?.public.href === '#comp-search' &&
+  lineupBoardActions.public.text.includes('回到阵容筛选') && lineupBoardActions?.wiki.href === '#comp-search' &&
+  lineupBoardActions.wiki.text.includes('回到阵容筛选'), JSON.stringify(lineupBoardActions));
 check('阵容：最新实测阵容默认展示巅峰赛并可切换万象大赛与全部模式', await ev(`(() => {
   const vis = () => [...document.querySelectorAll('#live-comps [data-live-item]')].filter((el) => !el.hidden).length;
   const peakN = vis();
@@ -977,6 +1261,8 @@ await go('/routes');
 check('路线总览：使用新的公开来源范围', (await txt('.hdr p')).includes(PUBLIC_SOURCES.meta.whatsYour.startDate));
 const routeTiles = await ev(`[...document.querySelectorAll('.rgrid .rt')].map((tile) => ({
   href: tile.getAttribute('href'),
+  comboTitle: tile.querySelector('.rt-combo-title')?.textContent.trim(),
+  liveTitle: tile.querySelector('.rt-live-title')?.textContent.trim(),
   combo: tile.querySelector('.lr .rl, .lr .src')?.textContent.trim(),
   avg: tile.querySelector('.lr .rnum')?.textContent.trim() || null,
   live: [...tile.querySelectorAll('[data-route-tile-mode]')].map((row) => [row.dataset.routeTileMode, row.textContent.trim()]),
@@ -991,12 +1277,36 @@ check('路线总览：十套路线保留同体系组合并显示各赛制场次�
       const meta = LIVE_STATS.meta[mode];
       return top ? [[mode, `${meta.mode}终局组 · ${meta.snapshotDate} · 平均第 ${top.avg.toFixed(2)} 名 · ${top.count.toLocaleString()} 局`]] : [];
     });
-    return tile.href === '/r/' + route.id && tile.combo === (combo ? `${combo.lord} · 同体系组合` : '公开组合待匹配') &&
+    return tile.href === '/r/' + route.id && tile.comboTitle === '公开组合 · 棋手 × 阵容' &&
+      tile.liveTitle === '终局阵容组 · 各赛制场次最多' && tile.combo === (combo ? `${combo.lord} · 同体系组合` : '公开组合待匹配') &&
       tile.avg === (combo?.avg.toFixed(2) ?? null) && tile.unmatched === !expected.length && JSON.stringify(tile.live) === JSON.stringify(expected);
   }));
+for (const width of [761, 820]) {
+  await size(width, 900);
+  const titleLayout = await ev(`(() => {
+    const tiles = [...document.querySelectorAll('.rgrid .rt')];
+    const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+    return {
+      count: tiles.length, overflow,
+      labels: tiles.flatMap((tile) => ['.rt-combo-title','.rt-live-title'].map((selector) => {
+        const label = tile.querySelector(selector);
+        const parent = label?.parentElement;
+        const rect = label?.getBoundingClientRect();
+        const container = parent?.getBoundingClientRect();
+        return !!label && !!parent && !!rect && !!container && rect.width > 0 &&
+          rect.left >= container.left - 1 && rect.right <= container.right + 1 &&
+          rect.right <= innerWidth + 1 && !parent.hidden;
+      })),
+    };
+  })()`);
+  check(`路线总览：${width}px 时两类统计标题不裁切`, titleLayout?.count === ROUTES.length && !titleLayout.overflow && titleLayout.labels.length === ROUTES.length * 2 && titleLayout.labels.every(Boolean), JSON.stringify(titleLayout));
+}
+await size(390, 844);
 await checkWikiLineupRanking('路线总览', PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10));
 await checkPublicSources('路线总览');
+await checkMoreLineups('路线总览');
 check('SEO：路线页标题', (await ev(`document.title`)) === '王者万象棋路线打法 - 万象棋谱', await ev(`document.title`));
+await checkLineupBoardLanding('路线总览：点击社区榜入口定位完整榜单', 'wiki-lineups', 'wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.length);
 await go('/lords');
 check('SEO：棋手页标题', (await ev(`document.title`)) === '王者万象棋全棋手技能与组合数据 - 万象棋谱', await ev(`document.title`));
 await go('/comps');
