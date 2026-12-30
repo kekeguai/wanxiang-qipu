@@ -1,6 +1,7 @@
 // 数据完整性（v5）：plan.js 的每张牌都在官方卡池里、每条路线 7 个阶段齐全、棋盘位置合法、
 // facts.js 与 plan.js 对齐、所有引用的图片文件存在、禁用推荐不会推荐被禁的路线。
 // node scripts/verify-site.mjs
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -267,80 +268,142 @@ ok(readFileSync(path.join(D, 'app.js'), 'utf8').includes("fetch('/data/comps.jso
 const copy = readFileSync(path.join(D, 'app.js'), 'utf8') + readFileSync(path.join(D, 'data/plan.js'), 'utf8');
 for (const w of ['名次差', '双重差分', '交互项', '幸存者偏差', '判决', '全站最强', '碾压']) ok(!copy.includes(w), `文案里出现「${w}」`);
 
-// SEO：每个可索引路由都要有自己的静态页、自指 canonical、不重复的 title。
-// 起因：站点是 SPA，所有路径都回退到 index.html，而它的 canonical 指向首页，
-// 于是内页在 Google 首抓时全被声明成「首页的备用页」（Search Console 报备用网页）。
-const { SITE, SEO, PAGES, routeSeo, playSeo } = await load(path.join(D, 'data/seo.js'));
-const headOf = (relPath) => {
-  const fp = path.join(D, relPath);
-  if (!existsSync(fp)) return null;
-  const t = readFileSync(fp, 'utf8');
-  return {
-    canonical: (t.match(/<link rel="canonical" href="([^"]*)"/) || [])[1] ?? null,
-    title: (t.match(/<title>([\s\S]*?)<\/title>/) || [])[1] ?? null,
-    desc: (t.match(/<meta name="description" content="([^"]*)"/) || [])[1] ?? null,
-    ogUrl: (t.match(/<meta property="og:url" content="([^"]*)"/) || [])[1] ?? null,
-    noindex: t.includes('<meta name="robots" content="noindex">'),
-  };
+// 首抓 HTML 必须独立可读，并按页面用途向搜索引擎提供规范地址、索引策略和元数据。
+const { SITE, SITE_NAME, SEO, PAGES, routeSeo, playSeo } = await load(path.join(D, 'data/seo.js'));
+const decodeHtml = (s) => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[entity]));
+const textOf = (s) => decodeHtml(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const tags = (source, tag) => [...source.matchAll(new RegExp('<' + tag + '\\b[^>]*>', 'gi'))].map(([markup]) =>
+  Object.fromEntries([...markup.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map(([, key, quoted, singleQuoted]) => [key, decodeHtml(quoted ?? singleQuoted)])));
+const hrefs = (source) => tags(source, 'a').map((tag) => tag.href);
+const expectSingle = (values, expected, message) => {
+  ok(expected === null ? values.length === 0 : values.length === 1 && values[0] === expected,
+    `${message}（实际 ${JSON.stringify(values)}）`);
 };
 const cardSnapshot = String(cards.meta?.snapshot || '');
 const cardsDate = /^\d{8}$/.test(cardSnapshot) ? cardSnapshot.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3') : '';
 const publicDate = String(PUBLIC_SOURCES.meta?.whatsYour?.snapshotDate || '');
 const expectedFooter = `更新于 公开数据 ${publicDate} · 卡池 ${cardsDate}`;
 const expectedBrand = `公开数据 ${publicDate}`;
-const footerPages = ['index.html', '404.html', ...PAGES.map((x) => x.path.slice(1) + '/index.html'), ...ROUTES.flatMap((r) => ['r/' + r.id + '/index.html', 'play/' + r.id + '/index.html'])];
-for (const rel of footerPages) {
-  const t = readFileSync(path.join(D, rel), 'utf8');
-  ok(t.includes(expectedFooter), `${rel} 页脚日期不等于数据日期`);
-  ok(!/更新于 2026-11-19/.test(t), `${rel} 仍含旧页脚日期`);
-  const brand = (t.match(/<a class="brand" href="\/">万象棋谱<small>([^<]*)<\/small><\/a>/) || [])[1] ?? null;
-  ok(brand === expectedBrand, `${rel} 品牌版本应为 ${expectedBrand}，实际 ${brand ?? '缺失'}`);
-}
-
-const seoPages = [
-  { rel: 'index.html', url: SITE + '/', meta: SEO.home },
-  ...PAGES.map((x) => ({ rel: x.path.slice(1) + '/index.html', url: SITE + x.path, meta: SEO[x.key] })),
-  ...ROUTES.flatMap((r) => [
-    { rel: 'r/' + r.id + '/index.html', url: SITE + '/r/' + r.id, meta: routeSeo(r.name) },
-    { rel: 'play/' + r.id + '/index.html', url: SITE + '/play/' + r.id, meta: playSeo(r.name) },
+const routedPages = [
+  { key: 'home', path: '/', meta: SEO.home },
+  ...PAGES.map((page) => ({ ...page, meta: SEO[page.key] })),
+  ...ROUTES.flatMap((route) => [
+    { key: 'route', path: '/r/' + route.id, meta: routeSeo(route), route },
+    { key: 'play', path: '/play/' + route.id, meta: playSeo(route), route },
   ]),
 ];
+const hubContent = {
+  lords: cards.lords.map((lord) => lord.name),
+  comps: ['巅峰赛', '万象大赛', PUBLIC_SOURCES.whatsYour.lineups[0].name, PUBLIC_SOURCES.wxqWiki.lineups[0].name],
+  cards: ['英雄', '效果牌', '装备', '天赋', ...new Set(ROUTES.map((route) => route.carry))],
+  rules: RULES.map((rule) => rule.title),
+};
 const seenTitles = new Map();
-for (const x of seoPages) {
-  const h = headOf(x.rel);
-  ok(h, `缺静态页 ${x.rel}（先跑 node scripts/build_seo_pages.mjs）`);
-  if (!h) continue;
-  ok(h.canonical === x.url, `${x.rel} canonical 应为 ${x.url}，实际 ${h.canonical}`);
-  ok(h.ogUrl === x.url, `${x.rel} og:url 应为 ${x.url}，实际 ${h.ogUrl}`);
-  ok(h.title === x.meta[0], `${x.rel} title 与 data/seo.js 不一致`);
-  ok(h.desc === x.meta[1], `${x.rel} description 与 data/seo.js 不一致`);
-  const dup = seenTitles.get(h.title);
-  ok(!dup, `${x.rel} 与 ${dup} 的 title 重复`);
-  seenTitles.set(h.title, x.rel);
-}
-const nf = headOf('404.html');
-ok(nf, '缺 404.html');
-if (nf) {
-  ok(nf.canonical === null, '404.html 不应带 canonical');
-  ok(nf.noindex, '404.html 必须 noindex');
+const seenDescriptions = new Map();
+for (const page of [...routedPages, { key: 'miss', path: null, meta: SEO.miss }]) {
+  const { key, route } = page;
+  const rel = key === 'miss' ? '404.html' : path.posix.join(page.path.slice(1), 'index.html');
+  const fp = path.join(D, rel);
+  if (!existsSync(fp)) {
+    ok(false, `缺静态页 ${rel}（先跑 node scripts/build_seo_pages.mjs）`);
+    continue;
+  }
+  const html = readFileSync(fp, 'utf8');
+  const head = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? '';
+  const canonical = page.path === null ? null : SITE + page.path;
+  const [title, description] = page.meta;
+  expectSingle(tags(head, 'link').filter((tag) => tag.rel === 'canonical').map((tag) => tag.href), canonical, `${rel} canonical 应为 ${canonical}`);
+  expectSingle([...head.matchAll(/<title>([\s\S]*?)<\/title>/gi)].map(([, value]) => decodeHtml(value)), title, `${rel} title 与 data/seo.js 不一致`);
+  const metas = tags(head, 'meta');
+  for (const [field, name, expected] of [
+    ['name', 'description', description],
+    ['property', 'og:title', title],
+    ['property', 'og:description', description],
+    ['property', 'og:url', canonical],
+    ['name', 'twitter:title', title],
+    ['name', 'twitter:description', description],
+    ['name', 'robots', key === 'play' || key === 'miss' ? 'noindex, follow' : null],
+  ]) expectSingle(metas.filter((tag) => tag[field] === name).map((tag) => tag.content), expected, `${rel} ${name} 应为 ${expected}`);
+  for (const [label, seen, value] of [['title', seenTitles, title], ['description', seenDescriptions, description]]) {
+    ok(!!value && !seen.has(value), `${rel} 的 ${label} 为空或与 ${seen.get(value)} 重复`);
+    seen.set(value, rel);
+  }
+  ok(html.includes(expectedFooter), `${rel} 页脚日期不等于数据日期`);
+  ok(!/更新于 2026-11-19/.test(html), `${rel} 仍含旧页脚日期`);
+  const brand = html.match(/<a class="brand" href="\/">万象棋谱<small>([^<]*)<\/small><\/a>/)?.[1] ?? null;
+  ok(brand === expectedBrand, `${rel} 品牌版本应为 ${expectedBrand}，实际 ${brand ?? '缺失'}`);
+
+  const main = html.match(/<main\b[^>]*\bid="view"[^>]*>([\s\S]*?)<\/main>/i)?.[1] ?? '';
+  const body = textOf(main);
+  const headings = [...main.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map(([, value]) => textOf(value));
+  ok(headings.length === 1 && !!headings[0] && body.length > headings[0].length && !body.includes('载入中…'), `${rel} 缺可首抓的正文和唯一 H1`);
+  for (const content of hubContent[key] || []) ok(body.includes(content), `${rel} 正文缺 ${content}`);
+  const links = hrefs(main);
+  if (key === 'home' || key === 'routes') {
+    for (const guide of ROUTES) ok(links.includes('/r/' + guide.id) && body.includes(guide.name), `${rel} 缺 ${guide.name} 的正文链接`);
+  }
+  if (key === 'route') {
+    expectSingle(headings, route.name, `${rel} H1 应为路线名`);
+    for (const content of [route.idea, route.carry, ...route.lords, ...route.board.map((slot) => slot.h), ...STAGES.map((stage) => stage.name)]) {
+      ok(body.includes(content), `${rel} 路线正文缺 ${content}`);
+    }
+    ok(links.includes('/play/' + route.id), `${rel} 缺开始对局链接`);
+    const crumb = main.match(/<nav\b[^>]*\baria-label="面包屑"[^>]*>([\s\S]*?)<\/nav>/i)?.[1] ?? '';
+    const crumbText = textOf(crumb);
+    const positions = ['首页', '路线攻略', route.name].map((label) => crumbText.indexOf(label));
+    ok(hrefs(crumb).join(' ') === '/ /routes' && positions.every((p, i) => p > (positions[i - 1] ?? -1)) && crumb.includes('aria-current="page"'), `${rel} 缺可见面包屑`);
+  }
+  if (key === 'play') ok(body.includes(route.name) && links.includes('/r/' + route.id), `${rel} 缺路线名或返回攻略链接`);
+  if (key === 'miss') ok(links.includes('/'), '404.html 缺返回首页链接');
+
+  const schemas = [...head.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(([, attrs]) => /\btype="application\/ld\+json"/.test(attrs));
+  const hasSchema = key === 'home' || key === 'route';
+  ok(schemas.length === Number(hasSchema), `${rel} JSON-LD 数量不符`);
+  if (hasSchema && schemas[0]) {
+    const [, attrs, raw] = schemas[0];
+    ok(/\bid="page-schema"/.test(attrs), `${rel} JSON-LD 缺 page-schema 标识`);
+    try {
+      const schema = JSON.parse(raw);
+      ok(schema['@context'] === 'https://schema.org', `${rel} JSON-LD @context 不符`);
+      if (key === 'home') {
+        ok(schema['@type'] === 'WebSite' && schema.name === SITE_NAME && schema.url === canonical && schema.inLanguage === 'zh-CN', '首页 WebSite JSON-LD 不符');
+      } else {
+        const expected = [[1, '首页', SITE + '/'], [2, '路线攻略', SITE + '/routes'], [3, route.name, canonical]];
+        const crumbs = schema.itemListElement;
+        ok(schema['@type'] === 'BreadcrumbList' && Array.isArray(crumbs) && crumbs.length === expected.length && crumbs.every((item, i) =>
+          item?.['@type'] === 'ListItem' && [item.position, item.name, item.item].every((field, j) => field === expected[i][j])), `${rel} 面包屑 JSON-LD 不符`);
+      }
+    } catch (e) { ok(false, `${rel} JSON-LD 无效：${e.message}`); }
+  }
 }
 const sitemap = readFileSync(path.join(D, 'sitemap.xml'), 'utf8');
 const locs = [...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
-for (const x of seoPages) ok(locs.includes(x.url), `sitemap 缺 ${x.url}`);
-ok(locs.length === seoPages.length, `sitemap 地址数 ${locs.length} != 静态页 ${seoPages.length}`);
+const indexable = routedPages.filter((page) => page.key !== 'play');
+for (const page of indexable) ok(locs.includes(SITE + page.path), `sitemap 缺 ${SITE + page.path}`);
+ok(locs.length === indexable.length, `sitemap 地址数 ${locs.length} != 可索引页 ${indexable.length}`);
 ok(new Set(locs).size === locs.length, 'sitemap 有重复地址');
+ok(!/<(?:changefreq|priority|lastmod)\b/i.test(sitemap), 'sitemap 含无来源的 lastmod 或频率、优先级标记');
+const robots = readFileSync(path.join(D, 'robots.txt'), 'utf8');
+ok(/^User-agent:\s*\*\s*$/im.test(robots) && /^Allow:[ \t]*\/[ \t]*$/im.test(robots) && !/^Disallow:[ \t]*[^ \t\r\n#]/im.test(robots), 'robots.txt 应允许抓取全部页面');
+expectSingle([...robots.matchAll(/^Sitemap:[ \t]*(\S+)[ \t]*$/gim)].map(([, url]) => url), SITE + '/sitemap.xml', 'robots.txt Sitemap 地址错误');
 ok(readFileSync(path.join(D, 'app.js'), 'utf8').includes("from './data/seo.js'"), 'app.js 没有从 data/seo.js 取 SEO 元数据');
-// 部署配置必须和生成的路由一致：每条路径都有 rewrite，目标文件存在，也没有指向不存在页面的多余规则。
+// 部署配置必须和生成的路由一致，包含可访问但不索引的对局页。
 const vercel = JSON.parse(readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
-const rewriteMap = new Map((vercel.rewrites || []).map((x) => [x.source, x.destination]));
-for (const x of seoPages.slice(1)) {
-  const p2 = x.url.slice(SITE.length);
-  const dest = rewriteMap.get(p2);
-  ok(dest === p2 + '/index.html', `vercel.json 缺 ${p2} 的 rewrite（实际 ${dest}）`);
+const rewrites = vercel.rewrites || [];
+const rewriteMap = new Map(rewrites.map((x) => [x.source, x.destination]));
+const rewritePages = routedPages.slice(1);
+ok(rewrites.length === rewriteMap.size, 'vercel.json 有重复 rewrite');
+for (const page of rewritePages) {
+  const dest = rewriteMap.get(page.path);
+  ok(dest === page.path + '/index.html', `vercel.json 缺 ${page.path} 的 rewrite（实际 ${dest}）`);
   ok(dest && existsSync(path.join(D, dest.replace(/^\//, ''))), `rewrite 目标文件不存在：${dest}`);
 }
-const orphan = [...rewriteMap.keys()].filter((k) => !seoPages.some((x) => x.url === SITE + k));
+const orphan = [...rewriteMap.keys()].filter((pathname) => !rewritePages.some((page) => page.path === pathname));
 ok(orphan.length === 0, `vercel.json 有指向不存在页面的 rewrite：${orphan.join(', ')}`);
+
+// 快照、模板或构建逻辑改动后，已跟踪的 HTML 和 sitemap 必须与当前输入一致。
+const seoBuild = spawnSync(process.execPath, ['scripts/build_seo_pages.mjs', '--check'], { cwd: ROOT, encoding: 'utf8' });
+ok(seoBuild.status === 0, `静态 SEO 产物校验失败：${seoBuild.error?.message || [seoBuild.stdout, seoBuild.stderr].filter(Boolean).join('\n').trim()}`);
 
 console.log(fails.length ? fails.join('\n') : 'OK');
 console.log(`${ROUTES.length} 条路线 · ${Object.keys(BANS).length} 种禁用 · ${TRAPS.length} 个陷阱 · ${fails.length} 个问题`);

@@ -108,23 +108,21 @@ datawxq 返回的 `addedHeroes` / `removedHeroes` **多数时候**就是相对�
 ## 每路由静态页（`scripts/build_seo_pages.mjs`）
 
 ```text
-usage: node scripts/build_seo_pages.mjs
+usage: node scripts/build_seo_pages.mjs [--check]
 ```
 
-站点是 SPA，但**每个可索引地址都要有自己的静态 HTML**。脚本按 `site/dist/data/seo.js` 生成 <code>&lt;route&gt;/index.html</code>：
+脚本从 `site/page.template.html`、`site/dist/data/seo.js` 和站点数据生成每条路由的静态 HTML。浏览器可以直接阅读首包正文，应用加载后提供筛选、复制阵容码和对局工具。
 
-- 五个固定页：`/routes`、`/lords`、`/comps`、`/cards`、`/rules`
-- 十条路线详情 `/r/<id>` 与对局页 `/play/<id>`，id 与文案都来自 `data/plan.js`
+- 首页 `/` 及五个固定页 `/routes`、`/lords`、`/comps`、`/cards`、`/rules`
+- 十条路线详情 `/r/<id>` 与对局页 `/play/<id>`，均使用 `site/dist/data/plan.js` 中的路线。对局页标记 `noindex, follow`。
 - `404.html`（`noindex`、不带 canonical）
-- `sitemap.xml`（只列规范地址）
+- `sitemap.xml` 收录首页、五个固定页和十篇攻略的规范地址
 
-每份 HTML 的 `<title>`、`description`、`canonical`、`og:*`、`twitter:*` 都替换成该地址自己的值。
+每个页面使用独立的标题、描述与分享文案。路线详情包含面包屑和分阶段打法，首页与路线总览直接链接每篇攻略。
 
-**为什么必须这样**：所有路径共用一份 `index.html` 时，它里面的 `canonical` 指向首页，内页等于集体声明「我是首页的备用页」。Google 首抓不执行 JS，看到的就是这个，于是把内页全判成「备用网页（有适当的规范标记）」而不收录——这正是 Search Console 那条提示的来源。`app.js` 运行时的 `setSeo()` 改不动首抓结果。
+静态页和 `app.js` 共用 `site/dist/data/seo.js`。站内切页时同步元数据，`/index.html` 之类的别名使用同一路由的规范地址。
 
-**改文案要改哪里**：`site/dist/data/seo.js`。`app.js` 运行时与这个脚本都读它，不要各写一份。
-
-**门禁**：`verify-site.mjs` 会逐页检查 canonical / og:url / title / description 与 `seo.js` 一致、title 不重复、sitemap 覆盖全部页面且无重复、`404.html` 必须 `noindex` 且不带 canonical。
+`--check` 只检查模板和数据能否生成当前提交的静态文件。站点校验同时核对正文、导航链接、元数据和 sitemap 的索引范围。
 
 ## CI
 

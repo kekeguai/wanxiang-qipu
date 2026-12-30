@@ -16,6 +16,7 @@ const cardsLords = cardsData.lords.map((x) => x.name);
 const cardsSorted = [...cardsLords].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
 const { FACTS } = await import(pathToFileURL(path.join(DIST, 'data/facts.js')).href);
 const { ROUTES } = await import(pathToFileURL(path.join(DIST, 'data/plan.js')).href);
+const { SITE, SEO, pageSchema, routeSeo, playSeo } = await import(pathToFileURL(path.join(DIST, 'data/seo.js')).href);
 const { PUBLIC_SOURCES } = await import(pathToFileURL(path.join(DIST, 'data/public-sources.js')).href);
 const { LIVE_STATS } = await import(pathToFileURL(path.join(DIST, 'data/datawxq-snapshot.js')).href);
 const { routeCombinations, bestRouteCombination, publicLineupActions, publicLineupStats } = await import(pathToFileURL(path.join(DIST, 'data/public-matches.js')).href);
@@ -127,10 +128,10 @@ const pageReady = (pathname) => {
   if (pathname === '/cards') return `!!document.querySelector('#cgrid .cd')`;
   if (pathname === '/comps') return `!!document.querySelector('#historical-comps .cp') && !!document.querySelector('#s2-comps .cp')`;
   if (pathname === '/rules') return `!!document.querySelector('.rule')`;
-  return `document.querySelector('#view')?.textContent.trim() !== '载入中…'`;
+  return `!!document.querySelector('#view a[href="/"]') && /(没有|找不到)这个页面/.test(document.querySelector('#view h1, #view h2')?.textContent)`;
 };
-const waitForPage = async (pathname) => {
-  const ready = `location.pathname === ${JSON.stringify(pathname)} && (${pageReady(pathname)})`;
+const waitForPage = async (pathname, alias = pathname) => {
+  const ready = `${JSON.stringify([pathname, alias])}.includes(location.pathname) && (${pageReady(pathname)})`;
   for (let attempt = 0; attempt < 150; attempt++) {
     if (await ev(ready)) return;
     await sleep(200);
@@ -138,7 +139,14 @@ const waitForPage = async (pathname) => {
   const state = await ev(`JSON.stringify({ href: location.href, pathname: location.pathname, ready: ${ready}, view: document.querySelector('#view')?.textContent.trim().slice(0, 80) })`);
   throw new Error(`页面 ${pathname} 在 30 秒内没有完成渲染，当前状态 ${state}`);
 };
-const go = async (p, wait = 1600) => { const u = new URL(p, BASE); if (!GPU) u.searchParams.set('still', ''); await send('Page.navigate', { url: u.href }); await sleep(wait); await waitForPage(u.pathname); };
+const go = async (p, wait = 1600) => {
+  const u = new URL(p, BASE);
+  if (!GPU) u.searchParams.set('still', '');
+  await send('Page.navigate', { url: u.href });
+  await sleep(wait);
+  const pathname = u.pathname.replace(/\/index\.html$/, '') || '/';
+  await waitForPage(pathname, u.pathname);
+};
 // 旧哈希链接（#/...）也要能打开
 const goHash = async (h, wait = 1600) => {
   const u = new URL(BASE + still + '#' + h);
@@ -1254,10 +1262,47 @@ await sleep(700);
 check('阵容：点「去这里看打法」跳到对应路线页', !!cpJump && cpJump.path === '/r/' + cpJump.id && (await ev(`location.pathname`)) === '/r/' + cpJump.id && (await ev(`!!document.querySelector('.rhero')`)), JSON.stringify(cpJump));
 
 // ---- SEO ----
-const metaC = (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.getAttribute('content')`);
-await go('/');
-check('SEO：首页标题与描述', (await ev(`document.title`)) === '王者万象棋攻略助手 - 万象棋谱' && (await metaC('meta[name="description"]')).startsWith('王者万象棋对局指南'), await ev(`document.title`));
-await go('/routes');
+async function checkPageSeo(label, pathname, key, route) {
+  const [title, description] = key === 'route' ? routeSeo(route) : key === 'play' ? playSeo(route) : SEO[key];
+  const canonical = pathname === null ? null : SITE + pathname;
+  const schema = pageSchema(key, route);
+  const fields = [
+    ['title', null, title],
+    ['meta[name="description"]', 'content', description],
+    ['link[rel="canonical"]', 'href', canonical],
+    ['meta[property="og:url"]', 'content', canonical],
+    ['meta[property="og:title"]', 'content', title],
+    ['meta[property="og:description"]', 'content', description],
+    ['meta[name="twitter:title"]', 'content', title],
+    ['meta[name="twitter:description"]', 'content', description],
+    ['meta[name="robots"]', 'content', key === 'play' || key === 'miss' ? 'noindex, follow' : null],
+    ['script#page-schema', 'json', schema ? JSON.stringify(schema) : null],
+  ];
+  const actual = await ev(`${JSON.stringify(fields.map(([selector, attr]) => [selector, attr]))}.map(([selector, attr]) =>
+    Array.from(document.head.querySelectorAll(selector), (node) => {
+      if (attr !== 'json') return attr ? node.getAttribute(attr) : node.textContent;
+      if (node.type !== 'application/ld+json') return 'JSON-LD 类型错误';
+      try { return JSON.stringify(JSON.parse(node.textContent)); } catch { return 'JSON-LD 内容错误'; }
+    }))`);
+  const mismatches = fields.flatMap(([selector, , value], i) => {
+    const expected = value === null ? [] : [value];
+    return JSON.stringify(actual?.[i]) === JSON.stringify(expected) ? [] : [`${selector}：${JSON.stringify(actual?.[i])}，应为 ${JSON.stringify(expected)}`];
+  });
+  check(label, !mismatches.length, mismatches.join(' | '));
+}
+async function checkReferenceText(label, selector, expected) {
+  const actual = await ev(`(() => {
+    const details = document.querySelector(${JSON.stringify(selector)});
+    if (!details) return null;
+    details.querySelector('summary')?.click();
+    return { open: details.open, text: details.innerText };
+  })()`);
+  check(label, actual?.open && expected.every((text) => actual.text.includes(text)));
+}
+await go('/index.html?source=canonical-test');
+await checkPageSeo('SEO：/index.html 别名渲染首页并保留规范链接和 WebSite JSON-LD', '/', 'home');
+await go('/routes/index.html?source=canonical-test');
+await checkPageSeo('SEO：路线总览别名与查询串使用栏目规范链接', '/routes', 'routes');
 check('路线总览：使用新的公开来源范围', (await txt('.hdr p')).includes(PUBLIC_SOURCES.meta.whatsYour.startDate));
 const routeTiles = await ev(`[...document.querySelectorAll('.rgrid .rt')].map((tile) => ({
   href: tile.getAttribute('href'),
@@ -1305,15 +1350,114 @@ await size(390, 844);
 await checkWikiLineupRanking('路线总览', PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10));
 await checkPublicSources('路线总览');
 await checkMoreLineups('路线总览');
-check('SEO：路线页标题', (await ev(`document.title`)) === '王者万象棋路线打法 - 万象棋谱', await ev(`document.title`));
 await checkLineupBoardLanding('路线总览：点击社区榜入口定位完整榜单', 'wiki-lineups', 'wiki-lineup', PUBLIC_SOURCES.wxqWiki.lineups.length);
 await go('/lords');
-check('SEO：棋手页标题', (await ev(`document.title`)) === '王者万象棋全棋手技能与组合数据 - 万象棋谱', await ev(`document.title`));
+await checkPageSeo('SEO：棋手页规范链接和元数据', '/lords', 'lords');
+const referenceLord = cardsData.lords[0];
+const referenceSkill = referenceLord.stages.flatMap((stage) => stage.cards).find((card) => card.name && card.text);
+await checkReferenceText('棋手：脚本启动后仍可展开当前棋手与技能资料', '#lord-reference', [referenceLord.name, referenceSkill.name, referenceSkill.text]);
 await go('/comps');
-check('SEO：阵容页标题', (await ev(`document.title`)) === '王者万象棋阵容与历史数据 - 万象棋谱', await ev(`document.title`));
+await checkPageSeo('SEO：阵容页规范链接和元数据', '/comps', 'comps');
 await go('/cards');
-check('SEO：查牌页标题', (await ev(`document.title`)) === '王者万象棋英雄装备天赋图鉴 - 万象棋谱', await ev(`document.title`));
-check('SEO：canonical 跟着地址走', (await ev(`document.querySelector('link[rel="canonical"]')?.getAttribute('href')`)) === 'https://wxq.007.al/cards', await ev(`document.querySelector('link[rel="canonical"]')?.getAttribute('href')`));
+await checkPageSeo('SEO：查牌页规范链接和元数据', '/cards', 'cards');
+const referenceHero = cardsData.heroes.find(({ name }) => name === ROUTES[0].carry);
+await checkReferenceText('查牌：脚本启动后仍可展开当前英雄和技能说明', '#card-reference', [referenceHero.name, referenceHero.text || referenceHero.skills[0].text]);
+
+const seoRoute = ROUTES.find((route) => route.id === 'kaituan');
+const guidePath = '/r/' + seoRoute.id;
+const playPath = '/play/' + seoRoute.id;
+await go(guidePath + '/index.html?source=canonical-test');
+await checkPageSeo('SEO：攻略别名规范链接与面包屑 JSON-LD', guidePath, 'route', seoRoute);
+const crumbs = await ev(`Array.from(document.querySelectorAll('#view nav[aria-label="面包屑"] :is(a, [aria-current="page"])'), (item) => item.textContent.trim())`);
+check('SEO：路线攻略保留可见面包屑', JSON.stringify(crumbs) === JSON.stringify(['首页', '路线攻略', seoRoute.name]), JSON.stringify(crumbs));
+await ev(`window.__seoDocument = true; document.querySelector('.rhero a.btn.go')?.click()`);
+await waitForPage(playPath);
+await checkPageSeo('SEO：开始对局后写入 noindex 并去除攻略 JSON-LD', playPath, 'play', seoRoute);
+await ev(`document.querySelector('.pbar .back')?.click()`);
+await waitForPage(guidePath);
+await checkPageSeo('SEO：对局返回攻略后重建索引元数据', guidePath, 'route', seoRoute);
+await ev('history.back()');
+await waitForPage(playPath);
+await checkPageSeo('SEO：浏览器后退还原对局索引状态', playPath, 'play', seoRoute);
+await ev('history.forward()');
+await waitForPage(guidePath);
+await checkPageSeo('SEO：浏览器前进还原攻略索引状态', guidePath, 'route', seoRoute);
+
+const missingPath = '/seo-regression-unknown-route';
+const missingResponse = await fetch(new URL(missingPath, BASE), { redirect: 'manual', signal: AbortSignal.timeout(10000) });
+check('SEO：未知路径返回 HTTP 404', missingResponse.status === 404, missingResponse.status);
+await missingResponse.arrayBuffer();
+await ev(`history.pushState(null, '', ${JSON.stringify(missingPath)}); dispatchEvent(new PopStateEvent('popstate'))`);
+await waitForPage(missingPath);
+await checkPageSeo('SEO：SPA 404 移除 canonical、og:url 和 JSON-LD 并写入 noindex', null, 'miss');
+await ev(`document.querySelector('#view a[href="/"]')?.click()`);
+await waitForPage('/');
+await checkPageSeo('SEO：从 404 回首页恢复 canonical 和 WebSite JSON-LD', '/', 'home');
+check('SEO：对局、攻略、未知路由和首页使用同一份文档切页', await ev('window.__seoDocument === true'));
+
+// 使用 CDP 的 DOM 命令检查关闭 JavaScript 时网页仍提供真实正文和出站到对局的链接。
+const staticGuideUrl = new URL(guidePath, BASE).href;
+const disableScripts = await send('Emulation.setScriptExecutionDisabled', { value: true });
+try {
+  await send('Page.navigate', { url: staticGuideUrl });
+  let headings = [];
+  let playLink;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const { result: doc } = await send('DOM.getDocument', { depth: 0 });
+    if (doc?.root?.documentURL === staticGuideUrl) {
+      const root = { nodeId: doc.root.nodeId };
+      const { result } = await send('DOM.querySelectorAll', { ...root, selector: '#view h1' });
+      headings = result?.nodeIds ?? [];
+      playLink = (await send('DOM.querySelector', { ...root, selector: `#view a[href="${playPath}"]` })).result?.nodeId;
+      if (headings.length && playLink) break;
+    }
+    await sleep(200);
+  }
+  const node = { nodeId: headings[0] };
+  const heading = headings.length && (await send('DOM.getOuterHTML', node)).result?.outerHTML;
+  const box = headings.length && (await send('DOM.getBoxModel', node)).result?.model;
+  check('SEO：关闭 JavaScript 后仍能看到路线标题和打开对局链接', !disableScripts.error && headings.length === 1 &&
+    heading?.includes(seoRoute.name) && box?.width > 0 && box?.height > 0 && !!playLink, heading || '未读取到攻略标题');
+} finally {
+  await send('Emulation.setScriptExecutionDisabled', { value: false });
+}
+
+// 历史档案下载失败时，其余阵容榜仍来自已加载的快照模块。
+const compsDownload = new URL('/data/comps.json', BASE).href;
+let blockedComps = 0;
+const denyCompsDownload = (event) => {
+  const message = JSON.parse(event.data);
+  if (message.method !== 'Fetch.requestPaused') return;
+  blockedComps++;
+  void send('Fetch.failRequest', { requestId: message.params.requestId, errorReason: 'BlockedByClient' });
+};
+ws.addEventListener('message', denyCompsDownload);
+await send('Network.setCacheDisabled', { cacheDisabled: true });
+await send('Fetch.enable', { patterns: [{ urlPattern: compsDownload }] });
+try {
+  await send('Page.navigate', { url: new URL('/comps' + still, BASE).href });
+  let lineupFallback;
+  for (let attempt = 0; attempt < 50; attempt++) {
+    lineupFallback = await ev(`(() => {
+      if (location.pathname !== '/comps' || !document.querySelector('#comp-search')) return null;
+      return {
+        live: document.querySelectorAll('#live-comps .live-cp').length,
+        public: document.querySelectorAll('#public-popular .public-lineup').length,
+        community: document.querySelectorAll('#wiki-lineups .wiki-lineup').length,
+        history: document.querySelector('#historical-comps [data-comp-history-unavailable]')?.textContent.trim(),
+      };
+    })()`);
+    if (lineupFallback) break;
+    await sleep(200);
+  }
+  check('阵容：历史档案请求失败后仍可使用实测、公开和社区阵容榜', blockedComps > 0 && lineupFallback?.live > 0 &&
+    lineupFallback.public === PUBLIC_SOURCES.whatsYour.lineups.length && lineupFallback.community === PUBLIC_SOURCES.wxqWiki.lineups.length &&
+    lineupFallback.history?.includes('历史阵容暂时无法载入'), JSON.stringify({ blockedComps, lineupFallback }));
+} finally {
+  await send('Fetch.disable');
+  await send('Network.setCacheDisabled', { cacheDisabled: false });
+  ws.removeEventListener('message', denyCompsDownload);
+}
 
 // ---- 宽度 ----
 for (const [w, h] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) {

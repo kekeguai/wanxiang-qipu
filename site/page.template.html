@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- page-meta -->
+<meta name="theme-color" content="#e8edf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0e1c" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/shuhei.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/data/cards.json" as="fetch" crossorigin>
+<!-- page-preloads -->
+<link rel="modulepreload" href="/data/plan.js">
+<link rel="modulepreload" href="/data/facts.js">
+<link rel="modulepreload" href="/data/public-sources.js">
+<link rel="modulepreload" href="/data/datawxq-snapshot.js">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="bar" id="bar">
+  <div class="wrap">
+    <a class="brand" href="/">万象棋谱<small>{{brand}}</small></a>
+    <nav class="nav" aria-label="主导航">
+      <a href="/" data-nav="home">开局</a>
+      <a href="/routes" data-nav="routes">路线</a>
+      <a href="/lords" data-nav="lords">棋手</a>
+      <a href="/comps" data-nav="comps">阵容</a>
+      <a href="/cards" data-nav="cards">查牌</a>
+    </nav>
+  </div>
+</header>
+<main id="view" tabindex="-1"><!-- page-content --></main>
+<footer class="foot" id="foot">
+  <div class="wrap">
+    <span>公开阵容与社区指标 · {{updated}}</span>
+    <span><button class="link" data-note>数据说明</button> · <a class="link" href="/rules">通用规则</a></span>
+  </div>
+</footer>
+<dialog class="sheet" id="sheet" aria-label="详情"><div class="panel" id="panel"></div></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript><p class="wrap small">开启 JavaScript 可按禁用推荐、查牌和使用对局助手。</p></noscript>
+</body>
+</html>

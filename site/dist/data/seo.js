@@ -1,35 +1,52 @@
-// 每个可索引路由的 title / description。
-// app.js 在运行时用（history 切页后更新 head），scripts/build_seo_pages.mjs 在构建时用
-// （给每个路由生成独立的静态 HTML）。改这里就是改两处，不要再各写一份。
+// 首次访问的静态 HTML 与站内切页共用这份元数据。
 
 export const SITE = 'https://wxq.007.al';
+export const SITE_NAME = '万象棋谱';
+export const NOINDEX = 'noindex, follow';
 
 export const SEO = {
-  home: ['王者万象棋攻略助手 - 万象棋谱', '王者万象棋对局指南：按本局禁用挑棋手和路线，查看阶段打法、公开棋手阵容表现与社区阵容参考。'],
-  routes: ['王者万象棋路线打法 - 万象棋谱', '十套成型路线的完整打法：主核、站位、天赋、每个阶段买什么、拍卖出价上限，以及打不成时改打哪套。'],
-  lords: ['王者万象棋全棋手技能与组合数据 - 万象棋谱', '官方卡池全部棋手：技能、适配路线，以及公开棋手 × 阵容组合表现。'],
-  comps: ['王者万象棋阵容与历史数据 - 万象棋谱', '公开阵容榜、社区阵容使用量与玩家评价；旧 S2 和历史变阵数据单独保留作存档。'],
-  cards: ['王者万象棋英雄装备天赋图鉴 - 万象棋谱', '英雄、装备、天赋、效果牌全图鉴：费用、面板、阵营，按名字或效果即时搜索。'],
-  rules: ['王者万象棋通用规则 - 万象棋谱', '不管打哪套都适用的对局规则，以及对局模式里会在对应阶段提醒的要点。'],
+  home: ['王者万象棋攻略｜禁用推荐与阵容打法 - 万象棋谱', '开局按本局禁用阵营挑棋手和路线，查十套阵容的站位、买牌顺序和拍卖出价，也能浏览巅峰赛与万象大赛热门阵容。'],
+  routes: ['王者万象棋阵容攻略｜十套路线与站位 - 万象棋谱', '从大河开团射到钟馗韩信，查看各套阵容的适配棋手、主核、成型站位、天赋和七个阶段的打法。'],
+  lords: ['王者万象棋棋手技能与搭配推荐 - 万象棋谱', '查当前卡池的棋手技能与适配路线，了解棋手适合搭配的英雄和阵容，以及不同赛制的实测对局表现。'],
+  comps: ['王者万象棋阵容榜与阵容码 - 万象棋谱', '查看巅峰赛与万象大赛热门阵容的场次、吃鸡率、变阵和推荐出装，浏览公开阵容与社区阵容，复制已核验的阵容码。'],
+  cards: ['王者万象棋卡牌图鉴｜英雄、装备与天赋 - 万象棋谱', '查王者万象棋的英雄、装备、天赋和效果牌，按牌名或效果找费用、阶级、阵营和技能。'],
+  rules: ['王者万象棋对局规则｜拍卖、买牌与站位 - 万象棋谱', '了解开局选棋手、拍卖、买牌、避开撞车和决赛换牌的通用打法。'],
   miss: ['没有这个页面 - 万象棋谱', '这个地址没有内容。回开局重新选。'],
 };
 
-// 路线详情页与对局页按路线名生成，避免 10 个页面共用同一份 title/description。
-export const routeSeo = (name) => [
-  `${name}阵容怎么打 - 万象棋谱`,
-  `${name}的完整打法：主核、站位、天赋、每个阶段买什么、拍卖出价上限，以及打不成时改打哪套。`,
+export const routeSeo = (route) => [
+  `${route.name}阵容攻略｜王者万象棋 - ${SITE_NAME}`,
+  `${route.idea} 推荐棋手${route.lords.join('、')}，主核${route.carry}。查看成型站位、七阶段买法与拍卖上限。`,
 ];
 
-export const playSeo = (name) => [
-  `${name}对局怎么打 - 万象棋谱`,
-  `${name}每一步买什么、拍卖出多少、什么时候换，按阶段走一遍。`,
+export const playSeo = (route) => [
+  `${route.name}对局助手 - ${SITE_NAME}`,
+  `跟着${route.name}逐阶段买牌，查看拍卖出价上限和转型条件。`,
 ];
 
 // 有独立静态页的固定路径（首页由 site/dist/index.html 承担）。
 export const PAGES = [
-  { path: '/routes', key: 'routes', priority: '0.8' },
-  { path: '/lords', key: 'lords', priority: '0.8' },
-  { path: '/comps', key: 'comps', priority: '0.9' },
-  { path: '/cards', key: 'cards', priority: '0.7' },
-  { path: '/rules', key: 'rules', priority: '0.6' },
+  { path: '/routes', key: 'routes', label: '路线攻略' },
+  { path: '/lords', key: 'lords', label: '棋手' },
+  { path: '/comps', key: 'comps', label: '阵容榜' },
+  { path: '/cards', key: 'cards', label: '卡牌图鉴' },
+  { path: '/rules', key: 'rules', label: '通用规则' },
 ];
+
+export function pageSchema(key, route) {
+  if (key === 'home') {
+    return { '@context': 'https://schema.org', '@type': 'WebSite', name: SITE_NAME, url: SITE + '/', inLanguage: 'zh-CN' };
+  }
+  if (key === 'route') {
+    return {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: '首页', item: SITE + '/' },
+        { '@type': 'ListItem', position: 2, name: '路线攻略', item: SITE + '/routes' },
+        { '@type': 'ListItem', position: 3, name: route.name, item: SITE + '/r/' + route.id },
+      ],
+    };
+  }
+  return null;
+}
