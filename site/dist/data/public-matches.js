@@ -78,6 +78,14 @@ export function publicLineupStats(lineup, { historyRecords = [], s2Records = [] 
   };
 }
 
+// Pass records from a single mode, with commander names mapped to lords.
+export function liveLineupStats(lineup, records = []) {
+  const matches = matchingLineupRecords(lineup, records);
+  if (matches.length !== 1) return null;
+  const { count, avg, first, top3 } = matches[0];
+  return { games: count, average: avg, win: first, top3 };
+}
+
 // records follow caller priority. retiredHeroes accepts a Set or an array of hero names.
 export function publicLineupActions(lineup, { records = [], routes = [], retiredHeroes = [] } = {}) {
   const heroes = [...new Set(lineup.heroes || [])];
@@ -157,6 +165,13 @@ export function routeCombinations(route, sources) {
 
 export function bestRouteCombination(route, lord, sources) {
   return routeCombinations(route, sources).find((row) => row.lord === lord) || null;
+}
+
+export function routeLiveLineups(route, rows = []) {
+  const routeLords = new Set(route.lords);
+  const board = routeBoardSet(route);
+  return rows.filter((row) => row.commanders?.some(({ name }) => routeLords.has(name)) &&
+    routeSimilarity(route, row.heroes, board) !== null).sort((a, b) => b.count - a.count);
 }
 
 export function routeWikiLineups(route, sources) {

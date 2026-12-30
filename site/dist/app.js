@@ -7,7 +7,7 @@ import { Glass, composeAnswer, composeParade } from './glass.js';
 import { SITE, SEO, routeSeo, playSeo } from './data/seo.js';
 import { PUBLIC_SOURCES } from './data/public-sources.js';
 import { LIVE_STATS } from './data/datawxq-snapshot.js';
-import { routeCombinations, routeWikiLineups, publicLineupActions, publicLineupStats, indexLineupRecords } from './data/public-matches.js';
+import { routeCombinations, routeWikiLineups, publicLineupActions, publicLineupStats, indexLineupRecords, liveLineupStats, routeLiveLineups } from './data/public-matches.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -91,6 +91,14 @@ const PUBLIC_LINEUP_ROWS = (() => {
   });
 })();
 
+const LIVE_LINEUP_MODES = ['peak', 'grandPrix'];
+const LIVE_LINEUP_RECORDS = Object.fromEntries(LIVE_LINEUP_MODES.map((key) => [key, indexLineupRecords(
+  (LIVE_STATS[key] || []).map((row) => ({ ...row, lords: row.commanders.map((commander) => commander.name) })),
+)]));
+const LIVE_ROUTE_ROWS = new Map(ROUTES.map((route) => [route.id, LIVE_LINEUP_MODES.map((modeKey) => ({
+  modeKey,
+  rows: routeLiveLineups(route, LIVE_STATS[modeKey]),
+}))]));
 const LIVE_COMMANDER_SOURCES = ['commanders', 'grandPrixCommanders']
   .filter((key) => LIVE_STATS.meta[key] && LIVE_STATS[key]?.length)
   .map((key) => ({
@@ -192,15 +200,24 @@ function liveCompsSection() {
   </section>`;
 }
 
-function routeLiveContext(r) {
-  const entries = [
-    ...(LIVE_STATS.peak || []).filter((x) => x.heroes.includes(r.carry)).map((row) => ({ row, modeKey: 'peak' })),
-    ...(LIVE_STATS.grandPrix || []).filter((x) => x.heroes.includes(r.carry)).map((row) => ({ row, modeKey: 'grandPrix' })),
-  ].sort((a, b) => (a.modeKey === b.modeKey ? b.row.count - a.row.count : a.modeKey === 'peak' ? -1 : 1));
+function routeLiveContext(r, selectedLord) {
+  const groups = LIVE_ROUTE_ROWS.get(r.id);
+  const entries = groups.flatMap(({ modeKey, rows }) => rows.slice(0, 3).map((row) => ({ row, modeKey })));
+  const missing = groups.filter(({ rows }) => !rows.length).map(({ modeKey }) =>
+    `<p class="small" data-route-no-lineup="${modeKey}">${esc(LIVE_STATS.meta[modeKey].mode)}暂未匹配到终局阵容。</p>`
+  ).join('');
+  const commanders = LIVE_COMMANDER_SOURCES.map(({ key, meta, rows }) => {
+    const row = rows.get(selectedLord);
+    if (!row) return '';
+    return `<article class="rs2row" data-route-commander="${key}">
+      <div class="rs2name"><b>${esc(selectedLord)} · ${esc(meta.mode)}全对局</b><span>${esc(meta.snapshotDate)} 快照 · 近 ${meta.windowDays} 天 · 含未成型对局</span></div>
+      <div class="rs2stats"><span>${row.count.toLocaleString()} 局</span><span>平均名次 <b>${row.avg.toFixed(2)}</b></span><span>登顶 <b>${cpPct(row.first)}</b></span><span>前三 <b>${cpPct(row.top3)}</b></span></div>
+    </article>`;
+  }).join('');
   return `<section class="wrap sec rv" id="route-live-context" data-route="${esc(r.id)}">
     <div class="hdr"><div><h2 class="d">最新实测阵容与出装</h2><p>${esc(liveSnapshotLabel('peak'))} / ${esc(liveSnapshotLabel('grandPrix'))}</p></div></div>
-    <p class="small rs2note">按主核「${esc(r.carry)}」筛出最新实测终局阵容组与推荐三神装。不同模式独立展示，成绩代表对应终局阵容组，不代表完整路线表现。</p>
-    ${entries.length ? `<div class="rs2grid">${entries.slice(0, 6).map(({ row, modeKey }) => {
+    <p class="small rs2note">入选阵容含路线主核「${esc(r.carry)}」、至少五张重合英雄，并有适配棋手的出场记录。成绩统计单位为终局阵容组，各赛制最多展示 3 套。</p>
+    ${entries.length ? `<div class="rs2grid">${entries.map(({ row, modeKey }) => {
       const m = LIVE_STATS.meta[modeKey];
       const cmds = (row.commanders || []).slice(0, 3).map((c) => `${c.name} ${c.count.toLocaleString()}`).join(' · ');
       return `<article class="rs2row live-route-row" data-live-mode="${modeKey}" data-roster-key="${esc(row.key)}">
@@ -212,7 +229,9 @@ function routeLiveContext(r) {
         <a class="btn sm" href="/comps#${esc(liveDomId(modeKey, row.key))}">在阵容库查看</a>
         ${row.gear?.length ? `<div class="lineup-history">${liveGearHTML(row.gear)}</div>` : ''}
       </article>`;
-    }).join('')}</div>` : `<p class="small">按主核「${esc(r.carry)}」筛出 0 套实测阵容。</p>`}
+    }).join('')}</div>` : ''}
+    ${missing}
+    ${commanders ? `<h3>推荐棋手全对局</h3><div class="rs2grid">${commanders}</div>` : ''}
   </section>`;
 }
 
@@ -367,7 +386,7 @@ function homePage(q) {
   </section>
 
   <section class="wrap sec rv">
-    <div class="hdr"><div><h2 class="d">十套路线</h2><p>打法按官方卡面编写，匹配的同体系组合表现按 ${publicScope()} 展示。</p></div><a class="btn sm" href="/routes">全部路线</a></div>
+    <div class="hdr"><div><h2 class="d">十套路线</h2><p>同体系公开组合 · ${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。</p></div><a class="btn sm" href="/routes">全部路线</a></div>
     ${routeGroups()}
   </section>
 
@@ -384,6 +403,12 @@ function homePage(q) {
 function routeTile(r) {
   const f = F[r.id];
   const row = cachedBestRouteCombination(r, lordFor(r).lord);
+  const live = LIVE_ROUTE_ROWS.get(r.id).map(({ modeKey, rows }) => {
+    const top = rows[0];
+    if (!top) return '';
+    const { mode, snapshotDate } = LIVE_STATS.meta[modeKey];
+    return `<span class="src" data-route-tile-mode="${modeKey}">${esc(mode)}终局组 · ${esc(snapshotDate)} · 平均第 ${top.avg.toFixed(2)} 名 · ${top.count.toLocaleString()} 局</span>`;
+  }).join('');
   return `<a class="rt" href="/r/${esc(r.id)}">
     <div class="pic">${f.splash ? `<img src="${esc(f.splash.src)}" alt="" loading="lazy" style="object-position:${f.splash.fx}% ${Math.min(40, f.splash.fy)}%">` : ''}${facLabel(r.faction)}</div>
     <div class="bd">
@@ -391,6 +416,7 @@ function routeTile(r) {
       <p class="tag">${esc(r.tag)}</p>
       <p>${esc(r.idea)}</p>
       <div class="lr">${row ? ruler(row.avg, { sm: true, dp: 2, label: `${esc(row.lord)} · 同体系组合` }) : '<span class="src">公开组合待匹配</span>'}<span class="lds">${r.lords.map((n) => `<img src="${esc(lordIcon(n))}" alt="${esc(n)}" title="${esc(n)}">`).join('')}</span></div>
+      <div class="rt-live">${live || '<span class="src">当前暂无匹配的终局阵容</span>'}</div>
     </div>
   </a>`;
 }
@@ -422,14 +448,19 @@ function publicLineupStatsHTML(row) {
     historyRecords: INDEXED_HISTORY_RECORDS,
     s2Records: INDEXED_S2_RECORDS,
   });
-  const labels = [
-    { key: 's2', label: 'S2 阵容组', meta: COMPS.currentSeason?.meta },
-    { key: 'history', label: '历史阵容组', meta: COMPS.meta },
+  const entries = [
+    ...LIVE_LINEUP_MODES.map((key) => ({
+      key,
+      label: `${LIVE_STATS.meta[key].mode}实测阵容组`,
+      meta: LIVE_STATS.meta[key],
+      stats: liveLineupStats(row, LIVE_LINEUP_RECORDS[key]),
+    })),
+    { key: 's2', label: 'S2 阵容组', meta: COMPS.currentSeason?.meta, stats: snapshots.s2 },
+    { key: 'history', label: '历史阵容组', meta: COMPS.meta, stats: snapshots.history },
   ];
-  const rows = labels.flatMap(({ key, label, meta }) => {
-    const stats = snapshots[key];
+  const rows = entries.flatMap(({ key, label, meta, stats }) => {
     if (!stats) return [];
-    const date = String(meta?.statsFetchedAt || '').slice(0, 10);
+    const date = meta?.snapshotDate || String(meta?.statsFetchedAt || '').slice(0, 10);
     const scope = meta?.statsScope === 'allPlayers' ? '全服' : '统计范围待核对';
     const windowLabel = meta?.windowDays ? ` · 近 ${esc(meta.windowDays)} 天` : '';
     const versionLabel = meta?.version ? ` · ${esc(meta.version)}` : '';
@@ -438,7 +469,7 @@ function publicLineupStatsHTML(row) {
       <div class="rs2stats"><span>场次 <b data-stat="games">${stats.games.toLocaleString()}</b></span><span>平均名次 <b data-stat="average">${stats.average.toFixed(2)}</b></span>${stats.win == null ? '' : `<span>吃鸡 <b data-stat="win">${cpPct(stats.win)}</b></span>`}${stats.top3 == null ? '' : `<span>前三 <b data-stat="top3">${cpPct(stats.top3)}</b></span>`}</div>
     </div>`];
   });
-  return rows.length ? `<div class="lineup-history" aria-label="同英雄阵容组的历史对局统计">${rows.join('')}</div>` : '';
+  return rows.length ? `<div class="lineup-history" aria-label="同英雄阵容组的对局统计">${rows.join('')}</div>` : '';
 }
 
 function publicLineupsSection(revealOnScroll = false, limit = 10) {
@@ -456,14 +487,15 @@ function publicLineupsSection(revealOnScroll = false, limit = 10) {
 
 function wikiLineupsSection(rows = PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10), revealOnScroll = false) {
   const meta = PUBLIC_SOURCES.meta.wxqWiki;
+  const capturedDate = meta.capturedAt.slice(0, 10);
   return `<section class="wrap sec${revealOnScroll ? ' rv' : ''}" id="wiki-lineups">
-    <div class="hdr"><div><h2 class="d">社区阵容榜</h2><p>社区使用量、玩家评分与点赞 · ${esc(meta.visibleDate || meta.snapshotDate)} 榜单 · 已采集公开列表 ${meta.collectedLineupCount} / ${meta.lineupCount} 套。使用量按页面万次精度记录。</p></div></div>
+    <div class="hdr"><div><h2 class="d">社区阵容榜</h2><p>社区使用量、玩家评分与点赞 · 公开列表采集于 ${esc(capturedDate)} · 已收录 ${meta.collectedLineupCount} / ${meta.lineupCount} 套。使用量按页面万次精度记录。</p></div></div>
     ${rows.length ? `<div class="rs2grid">${rows.map((row) => `<article class="rs2row wiki-lineup" data-wiki-key="${esc(row.key)}" ${cpSearchAttrs(row)}>
       <div class="rs2name"><b>${esc(row.name)}</b><span>${row.lords.map(esc).join('、')} · ${row.heroes.map(esc).join('、')}</span></div>
       <div class="rs2stats"><span>社区使用 <b>${wan(row.uses)}</b></span><span>玩家评分 <b>${row.score == null ? '待评分' : row.score.toFixed(1)}</b></span><span>赞 <b>${row.likes?.toLocaleString() ?? '—'}</b></span></div>
       ${publicLineupActionsHTML(row)}
       ${publicLineupStatsHTML(row)}
-    </article>`).join('')}</div>` : '<p class="small">当前采集的社区条目中，暂无同时匹配主核、阵容成员与棋手的条目。</p>'}
+    </article>`).join('')}</div>` : '<p class="small">当前采集的社区条目中，暂无包含路线主核、至少五张英雄重合且有适配棋手的条目。</p>'}
   </section>`;
 }
 
@@ -575,7 +607,7 @@ async function showAnswer(ban, o = {}) {
 // ---------- 页面：路线列表 ----------
 function routesPage() {
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>打法按官方卡面编写，匹配的同体系组合表现按 ${publicScope()} 展示。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">十套路线</h2><p>同体系公开组合 · ${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。</p></div><a class="btn go sm" href="/">按禁用挑一套</a></div>
     ${routeGroups()}
   </section>
   ${publicLineupsSection()}${wikiLineupsSection(PUBLIC_SOURCES.wxqWiki.lineups.slice(0, 10))}`;
@@ -650,7 +682,7 @@ function routePublicContext(route) {
   const rows = cachedRouteCombinations(route);
   const wikiRows = routeWikiLineups(route, PUBLIC_SOURCES).slice(0, 3);
   return `<section class=\"wrap sec rv\" id=\"route-public-context\">
-    <div class=\"hdr\"><div><h2 class=\"d\">同体系公开组合</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按相同主核、至少五张英雄重合和适配棋手匹配。</p></div></div>
+    <div class=\"hdr\"><div><h2 class=\"d\">同体系公开组合</h2><p>${publicScope()} · ${esc(publicMeta.snapshotDate)} 快照。按包含路线主核、至少五张英雄重合和适配棋手匹配。</p></div></div>
     ${rows.length ? `<div class=\"rs2grid\">${rows.map((row) => `<article class=\"rs2row public-combination\" data-lord=\"${esc(row.lord)}\">
       <div class=\"rs2name\"><b>${esc(row.lord)} × ${esc(row.lineup)}</b><span>${row.heroes.map(esc).join('、')}</span></div>
       <div class=\"rs2stats\"><span>平均第 <b>${row.avg.toFixed(2)}</b> 名</span><span>份额 <b>${publicPct(row.sharePct)}</b></span><span>登顶 <b>${publicPct(row.firstPct)}</b></span><span>前三 <b>${publicPct(row.top3Pct)}</b></span></div>
@@ -706,8 +738,8 @@ function routePage(id) {
     </div>
   </section>
 
+  ${routeLiveContext(r, selectedLord)}
   ${routePublicContext(r)}
-  ${routeLiveContext(r)}
   ${routeS2Context(r)}
 
   <section class="wrap sec rv">
@@ -1368,12 +1400,12 @@ async function openNote() {
     <dl>
       <dt>平均名次</dt><dd>6 人一局，第 1 名最好，3.5 是平均。</dd>
       <dt>前三 · 吃鸡</dt><dd>进前三、拿第一的对局比例。</dd>
-      <dt>组合平均名次</dt><dd>统计对象是榜单中具体的棋手 × 阵容组合，不代表棋手所有对局，也不代表本站完整路线的成绩。路线展示只匹配相同主核、至少五张英雄重合且棋手适配的公开条目。</dd>
+      <dt>组合平均名次</dt><dd>统计对象是榜单中具体的棋手 × 阵容组合，不代表棋手所有对局，也不代表本站完整路线的成绩。路线展示只匹配包含路线主核、至少五张英雄重合且棋手适配的公开条目。</dd>
       <dt>份额 · 登顶 · 前三</dt><dd>这些指标没有逐条组合场次数，也没有按本局禁用拆分，因此不能从这里推出按禁用的成绩或可靠样本量。</dd>
       <dt>历史搭档参考</dt><dd>旧快照中同一个主核的对局，比较有这张牌和没有这张牌的结果，扣除了这张牌在所有对局里的平均表现。</dd>
       <dt>历史撞车参考</dt><dd>旧快照中同局多一个对手也打这个主核时的名次变化，扣除了对手阵容本身强弱的影响。</dd>
       <dt>社区使用量 · 评分 · 点赞</dt><dd>使用量按页面万次显示值记录，评分与点赞也不代表对局胜率。当前页面只包含部分阵容卡片。</dd>
-      <dt>阵容组历史对局</dt><dd>英雄完整名单一致、棋手适配时，附上同一阵容组的历史统计。阵容组成绩覆盖该组全部棋手，多个阵容码共享的统计只展示一次。不同日期的快照分别显示。</dd>
+      <dt>同阵容组对局</dt><dd>卡片所列英雄与实测或历史阵容组的英雄集合一致、棋手适配时，显示对应统计。阵容组成绩覆盖该组全部棋手。同一张卡片内每份快照只显示一次。不同日期的快照分别显示。</dd>
       <dt>实测对局统计</dt><dd>
         ${LIVE_COMMANDER_SOURCES.map(({ key, meta }) => `<div data-live-note="${key}"><b>棋手全对局</b> · ${esc(liveSnapshotLabel(key))} · ${meta.count} 位棋手，${meta.totalGames.toLocaleString()} 局次（含未成型对局）。</div>`).join('')}
         <div data-live-note="peak"><b>${esc(liveSnapshotLabel('peak'))}</b> · ${peak.collectedCount} 套阵容，${peak.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(peak)}。</div>
