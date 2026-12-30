@@ -82,9 +82,10 @@ function normalizeCommanders(payload, dict) {
   const windowDays = parseWindowDays(payload.filters?.time);
   // The commanders endpoint may omit low-sample lords. Preserve its threshold
   // so downstream validation can distinguish a filtered list from corruption.
-  const minimumCount = payload.filters?.minimumCount == null
+  const minimumLabel = payload.filters?.commanderMinimumCount ?? payload.filters?.minimumCount;
+  const minimumCount = minimumLabel == null || minimumLabel === '不限场次'
     ? null
-    : parseMinimumCount(payload.filters.minimumCount);
+    : parseMinimumCount(minimumLabel);
   const rows = payload.commanders;
   fail(Array.isArray(rows) && rows.length > 0, '棋手榜数据为空');
 
@@ -286,15 +287,91 @@ function normalizeLineupSet(payload, dict, variantsPayload = null) {
   };
 }
 
-export function buildDatawxqSnapshot({ metaCommanders, metaLineups, statsLineups, variantsDetail = null, shapeMeta = null, cards, version = null }) {
+function preserveGrandPrix(snapshot, dict) {
+  const heroNames = new Set(dict.heroes.values());
+  const lordNames = new Set(dict.lords.values());
+  const equipmentNames = new Set(dict.equipment.values());
+  const variantHeroNames = new Set(dict.variantHeroes.values());
+  const meta = snapshot?.meta?.grandPrix;
+  const lineups = snapshot?.grandPrix;
+  fail(meta?.mode === '万象大赛', '要沿用的历史快照缺少有效的万象大赛元数据');
+  fail(isoDateTime(meta.capturedAt), '要沿用的万象大赛快照缺少有效 capturedAt');
+  fail(meta.snapshotDate === meta.capturedAt.slice(0, 10), '要沿用的万象大赛快照日期不匹配');
+  fail(positiveInt(meta.windowDays) && positiveInt(meta.minimumCount), '要沿用的万象大赛窗口或场次门槛无效');
+  fail(positiveInt(meta.total) && positiveInt(meta.sampleCount), '要沿用的万象大赛总量或样本数无效');
+  fail(Array.isArray(lineups) && lineups.length > 0, '要沿用的万象大赛阵容为空');
+  fail(meta.collectedCount === lineups.length && meta.total >= lineups.length, '要沿用的万象大赛已采集数量与阵容数不一致');
+  for (const row of lineups) {
+    fail(typeof row?.key === 'string' && row.key.length > 0, '要沿用的万象大赛阵容键无效');
+    const label = `要沿用的万象大赛阵容 ${row.key}`;
+    fail(
+      Array.isArray(row.heroes) && row.heroes.length > 0 && row.heroes.every((hero) => heroNames.has(hero)),
+      `${label} 英雄列表无效`,
+    );
+    fail(
+      positiveInt(row.count) && placement(row.avg) &&
+      ratio(row.first) && ratio(row.top3) && row.first <= row.top3 && ratio(row.appear),
+      `${label} 统计无效`,
+    );
+    fail(Array.isArray(row.commanders) && row.commanders.every((commander) => (
+      commander && lordNames.has(commander.name) && positiveInt(commander.count)
+    )), `${label} 棋手列表无效`);
+    fail(Array.isArray(row.gear) && row.gear.every((gear) => (
+      gear && row.heroes.includes(gear.hero) && Array.isArray(gear.items) && gear.items.length > 0 &&
+      gear.items.every((item) => equipmentNames.has(item))
+    )), `${label} 推荐装备无效`);
+    if (row.vars === null) continue;
+    fail(Array.isArray(row.vars) && row.vars.every((variant) => (
+      variant && Array.isArray(variant.add) && Array.isArray(variant.rem) &&
+      variant.add.length + variant.rem.length > 0 &&
+      [...variant.add, ...variant.rem].every((hero) => variantHeroNames.has(hero)) &&
+      positiveInt(variant.n) && placement(variant.m)
+    )), `${label} 变阵列表无效`);
+  }
+  return { meta, lineups };
+}
+
+export function buildDatawxqSnapshot({
+  metaCommanders,
+  metaLineups,
+  statsLineups,
+  previousSnapshot = null,
+  variantsDetail = null,
+  shapeMeta = null,
+  cards,
+  version = null,
+}) {
   fail(cards && Array.isArray(cards.heroes) && Array.isArray(cards.lords) && Array.isArray(cards.equipment), '缺少有效的 cards.json');
   const dict = buildDictionaries(cards);
   const resolvedVersion = extractVersion(shapeMeta, version);
   const cmd = normalizeCommanders(metaCommanders, dict);
   const peak = normalizeLineupSet(metaLineups, dict, variantsDetail);
-  const grandPrix = normalizeLineupSet(statsLineups, dict, variantsDetail);
   fail(peak.meta.mode === '巅峰赛', `meta_lineups.json 应为巅峰赛，实际为 ${peak.meta.mode}`);
-  fail(grandPrix.meta.mode === '万象大赛', `stats_lineups.json 应为万象大赛，实际为 ${grandPrix.meta.mode}`);
+
+  let grandPrix;
+  if (previousSnapshot !== null) {
+    fail(cmd.meta.mode === '巅峰赛', `保留万象大赛时，meta_commanders.json 应为巅峰赛，实际为 ${cmd.meta.mode}`);
+    for (const [file, payload] of [['meta_lineups.json', metaLineups], ['stats_lineups.json', statsLineups]]) {
+      fail(positiveInt(payload?.total) && payload.lineups?.length === payload.total, `${file} 未包含完整阵容分页`);
+      fail(positiveInt(payload.sampleCount), `${file} 缺少有效样本数`);
+    }
+    const duplicatePeak = normalizeLineupSet(statsLineups, dict, variantsDetail);
+    fail(duplicatePeak.meta.mode === '巅峰赛', `保留万象大赛时，stats_lineups.json 必须是与 meta_lineups.json 同口径的巅峰赛快照，实际为 ${duplicatePeak.meta.mode}`);
+    fail(
+      duplicatePeak.meta.windowDays === peak.meta.windowDays &&
+      duplicatePeak.meta.minimumCount === peak.meta.minimumCount &&
+      duplicatePeak.meta.statsScope === peak.meta.statsScope &&
+      duplicatePeak.meta.total === peak.meta.total &&
+      duplicatePeak.meta.sampleCount === peak.meta.sampleCount &&
+      JSON.stringify(duplicatePeak.lineups) === JSON.stringify(peak.lineups),
+      'stats_lineups.json 与 meta_lineups.json 不是同一份完整巅峰赛快照，不能沿用历史万象大赛数据',
+    );
+    grandPrix = preserveGrandPrix(previousSnapshot, dict);
+  } else {
+    const currentGrandPrix = normalizeLineupSet(statsLineups, dict, variantsDetail);
+    fail(currentGrandPrix.meta.mode === '万象大赛', `stats_lineups.json 应为万象大赛，实际为 ${currentGrandPrix.meta.mode}`);
+    grandPrix = currentGrandPrix;
+  }
 
   return {
     meta: {

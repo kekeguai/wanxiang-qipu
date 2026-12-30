@@ -99,6 +99,16 @@ node scripts/fetch_stats.mjs --game-type 2 --gap 30000 --settle 3000 --first-wai
 
 若首屏默认查询就被拒绝，脚本会在改变模式前停止。遇到拒绝后不再发送后续请求或重试。页面先显示拒绝提示时，脚本最多等待 10 秒，让已发起请求的正文完成取证，超时仍保留请求记录和等待结果。取证文件包含完整响应正文和站点返回字段，只保留在本机忽略目录。
 
+### 从本地快照更新巅峰赛
+
+当两份本地阵容文件都是同一批巅峰赛数据时，使用 `--preserve-grand-prix` 导入棋手榜、巅峰赛阵容与变阵。
+
+```sh
+npm run import:datawxq -- --in ../out --version v261226 --preserve-grand-prix
+```
+
+导入器校验巅峰赛模式、阵容总条数和样本数，并比较 `meta_lineups.json` 与 `stats_lineups.json` 中用于发布的记录。万象大赛使用现有快照的阵容、时间窗与日期。获得万象大赛的 `stats_lineups.json` 后，可用默认导入模式一起更新。
+
 ## 可选历史维护 · 检索器
 
 ```sh
