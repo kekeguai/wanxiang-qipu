@@ -91,7 +91,13 @@ const PUBLIC_LINEUP_ROWS = (() => {
   });
 })();
 
-const LIVE_COMMANDERS = Object.fromEntries((LIVE_STATS.commanders || []).map((c) => [c.name, c]));
+const LIVE_COMMANDER_SOURCES = ['commanders', 'grandPrixCommanders']
+  .filter((key) => LIVE_STATS.meta[key] && LIVE_STATS[key]?.length)
+  .map((key) => ({
+    key,
+    meta: LIVE_STATS.meta[key],
+    rows: new Map(LIVE_STATS[key].map((row) => [row.name, row])),
+  }));
 let liveMode = 'peak';
 
 function liveDomId(modeKey, key) {
@@ -156,6 +162,10 @@ function liveSnapshotLabel(modeKey) {
   return `${mode}${version ? ` ${version}` : ''} · ${snapshotDate} 快照 · 近 ${windowDays} 天`;
 }
 
+function liveVariantCoverage(meta) {
+  return meta.variantsLineupCount ? `，其中 ${meta.variantsLineupCount} 套含 ${meta.variantsTotal} 条变阵` : '';
+}
+
 function liveCompsSection() {
   const peakMeta = LIVE_STATS.meta?.peak;
   const gpMeta = LIVE_STATS.meta?.grandPrix;
@@ -177,7 +187,7 @@ function liveCompsSection() {
         <button type="button" data-live-mode="all" class="${liveMode === 'all' ? 'on' : ''}">全部模式 (${totalCount})</button>
       </div>
     </div>
-    <div class="cpsum">巅峰赛（最低 ${esc(peakMeta.minimumCount)} 场）收录 ${peakRows.length} / ${peakMeta.total} 套，${peakMeta.sampleCount.toLocaleString()} 份样本，其中 ${peakMeta.variantsLineupCount} 套含 ${peakMeta.variantsTotal} 条变阵。万象大赛（最低 ${esc(gpMeta.minimumCount)} 场）收录 ${gpRows.length} / ${gpMeta.total} 套，${gpMeta.sampleCount.toLocaleString()} 份样本。</div>
+    <div class="cpsum">巅峰赛（最低 ${esc(peakMeta.minimumCount)} 场）收录 ${peakRows.length} / ${peakMeta.total} 套，${peakMeta.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(peakMeta)}。万象大赛（最低 ${esc(gpMeta.minimumCount)} 场）收录 ${gpRows.length} / ${gpMeta.total} 套，${gpMeta.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(gpMeta)}。</div>
     <div class="cpgrid">${peakRows.map((r) => liveLineupCard(r, 'peak')).join('')}${gpRows.map((r) => liveLineupCard(r, 'grandPrix')).join('')}</div>
   </section>`;
 }
@@ -931,18 +941,28 @@ function lordCombinations(lord) {
 
 function lordsPage() {
   const list = Object.entries(L).sort((a, b) => a[0].localeCompare(b[0], 'zh-Hans-CN'));
-  const cmdMeta = LIVE_STATS.meta?.commanders;
+  const scopes = LIVE_COMMANDER_SOURCES.map(({ key, meta }) => (
+    `<p class="src">${esc(liveSnapshotLabel(key))}（${meta.totalGames.toLocaleString()} 局次）</p>`
+  )).join('');
   return `<section class="wrap sec" style="padding-top:clamp(24px,4vw,48px)">
-    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">棋手</h2><p>同时列出巅峰赛 7 日全对局实测统计（含未成型对局）与同体系公开组合表现，两套口径独立展示、不混算。</p></div><button class="btn sm" data-owned>设置我有的棋手</button></div>
-    <p class="src">${cmdMeta ? `全对局实测：${esc(cmdMeta.mode)} · 近 ${esc(cmdMeta.windowDays)} 天 · ${esc(cmdMeta.snapshotDate)} 快照（${cmdMeta.totalGames.toLocaleString()} 局次） · ` : ''}公开组合：${esc(publicMeta.snapshotDate)} 快照 · ${publicScope()}</p>
+    <div class="hdr"><div><h2 class="d" style="font-size:clamp(36px,5vw,64px)">棋手</h2><p>全对局统计包含未成型对局。公开组合按具体阵容统计。</p></div><button class="btn sm" data-owned>设置我有的棋手</button></div>
+    ${scopes}
+    <p class="src">公开组合 · ${esc(publicMeta.snapshotDate)} 快照 · ${publicScope()}</p>
     <div class="lgrid">${list.map(([n, v]) => {
     const row = lordCombinations(n)[0];
-    const live = LIVE_COMMANDERS[n];
+    const overall = LIVE_COMMANDER_SOURCES.map(({ key, meta, rows }) => {
+      const live = rows.get(n);
+      if (!live) return '';
+      return `<div class="lc-overall" data-live-lord="${esc(n)}" data-commander-stats="${key}">
+        <span class="lc-tag">${esc(meta.mode)} · 近 ${meta.windowDays} 天全对局 · ${esc(meta.snapshotDate)}</span>
+        <div class="stats"><span>平均第<b>${live.avg.toFixed(2)}</b>名</span><span>前三<b>${cpPct(live.top3)}</b></span><span>登顶<b>${cpPct(live.first)}</b></span><span><b>${live.count.toLocaleString()}</b> 局</span></div>
+      </div>`;
+    }).join('');
     return `<button class="lc" data-lord="${esc(n)}" style="--lc:${LC[n] || 'var(--act)'}">
       <div class="pic"><img src="${esc(v.small)}" alt="" loading="lazy"></div>
       <div class="bd">
         <h3 class="d">${esc(n)}</h3>
-        ${live ? `<div class="lc-overall" data-live-lord="${esc(n)}"><span class="lc-tag">巅峰赛 7 日全对局</span><div class="stats"><span>平均第<b>${live.avg.toFixed(2)}</b>名</span><span>前三<b>${cpPct(live.top3)}</b></span><span>登顶<b>${cpPct(live.first)}</b></span><span><b>${live.count.toLocaleString()}</b> 局</span></div></div>` : ''}
+        ${overall}
         ${row ? `<div class="stats"><span>${esc(row.lineup)}</span><span>平均第 <b>${row.avg.toFixed(2)}</b> 名</span><span>前三 <b>${publicPct(row.top3Pct)}</b></span><span>份额 <b>${publicPct(row.sharePct)}</b></span></div>` : '<p class="small" style="margin:0">当前公开榜单没有匹配到完整路线组合。</p>'}
         <div class="rs">${v.routes.length ? v.routes.map((id) => `<span class="chip">${esc(R[id].name)}</span>`).join('') : LORD_TRAP[n] ? `<span class="chip">有旧版样本</span>` : '<span class="chip">暂无法推荐</span>'}</div>
       </div>
@@ -955,11 +975,19 @@ function openLord(n) {
   if (!v) return;
   const trap = LORD_TRAP[n] && TRAPS.find((t) => t.id === LORD_TRAP[n]);
   const combinations = lordCombinations(n);
-  const live = LIVE_COMMANDERS[n];
-  const cmdMeta = LIVE_STATS.meta?.commanders;
+  const overall = LIVE_COMMANDER_SOURCES.map(({ key, meta, rows }) => {
+    const live = rows.get(n);
+    if (!live) return '';
+    return `<div data-commander-stats="${key}">
+      <h3>${esc(meta.mode)}全对局表现</h3>
+      ${ruler(live.avg, { dp: 2, label: '平均名次' })}
+      <div class="stats" style="margin-top:8px"><span>场次<b>${live.count.toLocaleString()}</b></span><span>前三<b>${cpPct(live.top3)}</b></span><span>登顶<b>${cpPct(live.first)}</b></span></div>
+      <p class="src" style="margin-top:6px">${esc(meta.snapshotDate)} 快照 · 近 ${meta.windowDays} 天 · 含未成型对局</p>
+    </div>`;
+  }).join('');
   openSheet(`<div class="lordbig" style="--lc:${LC[n] || 'var(--act)'}"><img src="${esc(v.img)}" alt=""></div>
     <h2 class="d">${esc(n)}</h2>
-    ${live ? `<h3>巅峰赛全对局表现</h3>${ruler(live.avg, { dp: 2, label: `${esc(n)} · ${esc(cmdMeta?.mode || '巅峰赛')}近 ${esc(cmdMeta?.windowDays || 7)} 天全对局` })}<div class="stats" style="margin-top:8px"><span>场次<b>${live.count.toLocaleString()}</b></span><span>前三<b>${cpPct(live.top3)}</b></span><span>登顶<b>${cpPct(live.first)}</b></span></div><p class="src" style="margin-top:6px">${esc(cmdMeta?.snapshotDate || '')} 快照 · 包含该棋手全部对局（含未成型）</p>` : ''}
+    ${overall}
     ${combinations.length ? `<h3>公开棋手 × 阵容组合</h3>${combinations.slice(0, 5).map((row) => `<p><a class="btn sm" href="/r/${esc(row.route.id)}">${esc(row.lineup)} · ${row.avg.toFixed(2)} 名 · 份额 ${publicPct(row.sharePct)}</a></p>`).join('')}<p class="src">${publicScope()} · 组合没有逐条场次数</p>` : '<p class="small">当前公开榜单没有匹配到完整路线组合。</p>'}
     ${v.routes.length ? `<h3>打什么</h3><div class="chips">${v.routes.map((id) => `<a class="btn sm" href="/r/${esc(id)}">${esc(R[id].name)}</a>`).join('')}</div>` : trap ? '' : '<h3>打什么</h3><p class="small">当前路线库里还没有以它为主的打法，暂无法推荐。</p>'}
     ${trap ? `<h3>旧版样本</h3><p>${esc(trap.name)}：${esc(trap.why)}${esc(trap.fix)}</p>` : ''}
@@ -1196,7 +1224,7 @@ function cpSearchControls() {
   const masters = [...new Set([
     ...records.flatMap((r) => r.lords || []),
     ...PUBLIC_SOURCES.whatsYour.combinations.map((combination) => combination.lord),
-    ...(LIVE_STATS.commanders || []).map((c) => c.name),
+    ...LIVE_COMMANDER_SOURCES.flatMap(({ rows }) => [...rows.keys()]),
   ])].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
   return `<section class="wrap sec comp-search" aria-label="阵容筛选">
     <div class="comp-search-controls">
@@ -1333,7 +1361,8 @@ sheet.addEventListener('click', (e) => { if (e.target === sheet || e.target.clos
 
 async function openNote() {
   if (!compsLoaded) await ensureComps();
-  const { commanders, peak, grandPrix } = LIVE_STATS.meta;
+  const { peak, grandPrix } = LIVE_STATS.meta;
+  const grandPrixFilter = grandPrix.filterVersion ? ` 阵容筛选版本 ${esc(grandPrix.filterVersion)}。` : '';
   openSheet(`<h2 class="d">数字怎么来的</h2>
     <p>路线打法按官方卡面与机制编写。公开组合和社区指标按各自统计口径展示。</p>
     <dl>
@@ -1346,9 +1375,9 @@ async function openNote() {
       <dt>社区使用量 · 评分 · 点赞</dt><dd>使用量按页面万次显示值记录，评分与点赞也不代表对局胜率。当前页面只包含部分阵容卡片。</dd>
       <dt>阵容组历史对局</dt><dd>英雄完整名单一致、棋手适配时，附上同一阵容组的历史统计。阵容组成绩覆盖该组全部棋手，多个阵容码共享的统计只展示一次。不同日期的快照分别显示。</dd>
       <dt>实测对局统计</dt><dd>
-        <div data-live-note="commanders"><b>棋手全对局</b> · ${esc(liveSnapshotLabel('commanders'))} · ${commanders.count} 位棋手，${commanders.totalGames.toLocaleString()} 局次（含未成型对局）。</div>
-        <div data-live-note="peak"><b>${esc(liveSnapshotLabel('peak'))}</b> · ${peak.collectedCount} 套阵容，${peak.sampleCount.toLocaleString()} 份样本，其中 ${peak.variantsLineupCount} 套含 ${peak.variantsTotal} 条变阵。</div>
-        <div data-live-note="grandPrix"><b>${esc(liveSnapshotLabel('grandPrix'))}</b> · ${grandPrix.collectedCount} 套阵容，${grandPrix.sampleCount.toLocaleString()} 份样本。</div>
+        ${LIVE_COMMANDER_SOURCES.map(({ key, meta }) => `<div data-live-note="${key}"><b>棋手全对局</b> · ${esc(liveSnapshotLabel(key))} · ${meta.count} 位棋手，${meta.totalGames.toLocaleString()} 局次（含未成型对局）。</div>`).join('')}
+        <div data-live-note="peak"><b>${esc(liveSnapshotLabel('peak'))}</b> · ${peak.collectedCount} 套阵容，${peak.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(peak)}。</div>
+        <div data-live-note="grandPrix"><b>${esc(liveSnapshotLabel('grandPrix'))}</b> · ${grandPrix.collectedCount} 套阵容，${grandPrix.sampleCount.toLocaleString()} 份样本${liveVariantCoverage(grandPrix)}。${grandPrixFilter}</div>
       </dd>
     </dl>
     <h3>没有数据的部分</h3>

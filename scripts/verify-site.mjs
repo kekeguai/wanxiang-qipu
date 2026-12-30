@@ -99,25 +99,48 @@ ok(/^\d{4}-\d{2}-\d{2}$/.test(wxqWiki?.snapshotDate || '') && wxqWiki?.lineupCou
 ok(PUBLIC_SOURCES.wxqWiki?.lineups?.length === wxqWiki?.collectedLineupCount && wxqWiki.collectedLineupCount > 0, '万象棋知识库公开条目数量');
 for (const row of PUBLIC_SOURCES.wxqWiki?.lineups || []) ok(row.key && row.name && row.uses >= 0 && row.heroes.length > 0 && /^https:\/\//.test(row.url), `万象棋知识库公开条目不完整 ${row.key}`);
 // 实测对局快照（datawxq-snapshot.js）：棋手全对局 + 巅峰赛 / 万象大赛阵容组与三神装校验
-const liveLordNames = new Set(cards.lords.map((l) => l.name));
+const liveLordIds = new Map(cards.lords.map((l) => [String(l.id), l.name]));
+const liveLordNames = new Set(liveLordIds.values());
 const liveSpecialHeroes = new Set(['王维', '始祖熊灵']);
-ok(/^\d{4}-\d{2}-\d{2}$/.test(LIVE_STATS.meta?.commanders?.snapshotDate || ''), '实测棋手榜快照日期');
-const commanderMinimumCount = Number.isSafeInteger(LIVE_STATS.meta?.commanders?.minimumCount)
-  ? LIVE_STATS.meta.commanders.minimumCount
-  : null;
-const commanderMissingCount = cards.lords.length - (LIVE_STATS.commanders?.length || 0);
-ok(commanderMissingCount >= 0, `实测棋手数 ${LIVE_STATS.commanders?.length} 超过卡池 ${cards.lords.length}`);
-// datawxq filters commanders below minimumCount; without this explicit metadata,
-// a partial list is ambiguous and remains a validation error.
-ok(commanderMissingCount === 0 || commanderMinimumCount > 0,
-  `实测棋手数 ${LIVE_STATS.commanders?.length} != 卡池 ${cards.lords.length}（缺少 minimumCount 过滤元数据）`);
-for (const c of LIVE_STATS.commanders || []) {
-  ok(liveLordNames.has(c.name) && Number.isInteger(c.count) && c.count > 0 && c.avg >= 1 && c.avg <= 6 && c.first >= 0 && c.first <= c.top3 && c.top3 <= 1, `实测棋手异常 ${c.name}`);
+for (const [modeKey, expectedMode] of [['commanders', '巅峰赛'], ['grandPrixCommanders', '万象大赛']]) {
+  const meta = LIVE_STATS.meta?.[modeKey];
+  const rows = LIVE_STATS[modeKey];
+  if (modeKey === 'grandPrixCommanders' && meta === undefined && rows === undefined) continue;
+  ok(meta && Array.isArray(rows) && rows.length > 0, `实测${expectedMode}棋手榜缺少数据`);
+  if (!meta || !Array.isArray(rows) || !rows.length) continue;
+  ok(meta.mode === expectedMode && /^\d{4}-\d{2}-\d{2}$/.test(meta.snapshotDate || ''),
+    `实测${expectedMode}棋手榜模式或快照日期异常`);
+  ok(Number.isInteger(meta.windowDays) && meta.windowDays > 0, `实测${expectedMode}棋手榜时间窗口异常`);
+  ok(meta.count === rows.length && meta.totalGames === rows.reduce((sum, row) => sum + (row?.count ?? 0), 0),
+    `实测${expectedMode}棋手榜数量或总场次异常`);
+  const hasMinimumCount = Number.isSafeInteger(meta.minimumCount) && meta.minimumCount > 0;
+  ok(meta.minimumCount == null || hasMinimumCount, `实测${expectedMode}棋手榜 minimumCount 异常`);
+  // 巅峰赛棋手榜需要覆盖当前卡池，除非采集时明确设置过最低场次。
+  if (modeKey === 'commanders') {
+    ok(rows.length === cards.lords.length || (rows.length < cards.lords.length && hasMinimumCount),
+      `实测${expectedMode}棋手数 ${rows.length} 与卡池 ${cards.lords.length} 不符`);
+  }
+  const ids = new Set();
+  for (const row of rows) {
+    const { id, name, count, avg, first, top3 } = row ?? {};
+    ok(liveLordIds.has(id) && liveLordIds.get(id) === name, `实测${expectedMode}棋手未知或 ID 不匹配 ${name}`);
+    ok(!ids.has(id), `实测${expectedMode}棋手重复 ${name}`);
+    ids.add(id);
+    ok(Number.isSafeInteger(count) && count > 0 && Number.isFinite(avg) && avg >= 1 && avg <= 6 &&
+      Number.isFinite(first) && Number.isFinite(top3) && first >= 0 && first <= top3 && top3 <= 1,
+      `实测${expectedMode}棋手异常 ${name}`);
+  }
 }
 for (const [modeKey, expectedMode] of [['peak', '巅峰赛'], ['grandPrix', '万象大赛']]) {
   const meta = LIVE_STATS.meta?.[modeKey];
   const rows = LIVE_STATS[modeKey] || [];
   ok(meta?.mode === expectedMode && /^\d{4}-\d{2}-\d{2}$/.test(meta?.snapshotDate || '') && rows.length > 0 && rows.length === meta?.collectedCount, `实测 ${expectedMode} 元数据异常`);
+  const variantRows = rows.filter((row) => Array.isArray(row.vars));
+  const variantTotal = variantRows.reduce((sum, row) => sum + row.vars.length, 0);
+  ok(meta?.variantsLineupCount === variantRows.length && meta?.variantsTotal === variantTotal,
+    `实测 ${expectedMode} 变阵计数元数据异常`);
+  ok(variantRows.length === 0 || Number.isFinite(Date.parse(meta?.variantsCapturedAt)),
+    `实测 ${expectedMode} 变阵快照时间异常`);
   for (const row of rows) {
     ok(row.key && row.heroes?.length > 0 && row.heroes.every((h) => heroNames.has(h)), `实测 ${expectedMode} 英雄不在现役卡池 ${row.key}`);
     ok(Number.isInteger(row.count) && row.count > 0 && row.avg >= 1 && row.avg <= 6 && row.first >= 0 && row.first <= row.top3 && row.top3 <= 1, `实测 ${expectedMode} 统计越界 ${row.key}`);
