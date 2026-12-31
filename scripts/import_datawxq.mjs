@@ -53,15 +53,15 @@ const grandPrixCapture = includeGrandPrix ? {
   metaCommanders: readRequired('meta_commanders-万象大赛.json'),
 } : null;
 let previousSnapshot = null;
-if (preserveGrandPrix) {
-  if (!existsSync(OUTPUT_PATH)) {
-    throw new Error(`保留万象大赛需要现有快照文件：${OUTPUT_PATH}`);
-  }
+if (existsSync(OUTPUT_PATH)) {
+  if (!includeGrandPrix && !preserveGrandPrix) throw new Error('更新现有快照请显式指定 --include-grand-prix 或 --preserve-grand-prix');
   const { LIVE_STATS } = await import(pathToFileURL(OUTPUT_PATH).href);
-  if (!LIVE_STATS || typeof LIVE_STATS !== 'object') {
-    throw new Error('保留万象大赛需要现有文件导出有效的 LIVE_STATS');
+  if (!LIVE_STATS?.meta?.peak || !LIVE_STATS?.meta?.grandPrix) {
+    throw new Error('现有文件未导出有效的 LIVE_STATS，请核对已发布快照');
   }
   previousSnapshot = LIVE_STATS;
+} else if (preserveGrandPrix) {
+  throw new Error(`保留万象大赛需要现有快照文件：${OUTPUT_PATH}`);
 }
 
 const snapshot = buildDatawxqSnapshot({
@@ -70,7 +70,8 @@ const snapshot = buildDatawxqSnapshot({
   statsLineups,
   grandPrixCapture,
   previousSnapshot,
-  variantsDetail: includeGrandPrix ? readRequired('variants_detail.json') : readOptional('variants_detail.json'),
+  retainGrandPrix: preserveGrandPrix,
+  variantsDetail: includeGrandPrix || preserveGrandPrix ? readRequired('variants_detail.json') : readOptional('variants_detail.json'),
   shapeMeta: readOptional('_shape_meta.json'),
   cards,
   version,

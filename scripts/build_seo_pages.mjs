@@ -23,7 +23,6 @@ if (!isDate(cardsDate) || !isDate(publicDate)) throw new Error('卡池或公开�
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const shareImage = SITE + '/assets/og.jpg';
 const shareAlt = '王者万象棋攻略 · 万象棋谱';
-const preloadCompsFor = new Set(['home', 'routes', 'comps', 'rules', 'route']);
 const pages = [
   { key: 'home', path: '/' },
   ...PAGES,
@@ -66,12 +65,11 @@ function pageHtml({ key, path: pagePath, route, noindex }) {
   const body = renderSeoContent({ key, route, routes: ROUTES, stages: STAGES, rules: RULES, cards, publicSources: PUBLIC_SOURCES, liveStats: LIVE_STATS });
   const replacements = {
     '<!-- page-meta -->': head.join('\n'),
-    '<!-- page-preloads -->\n': preloadCompsFor.has(key) ? '<link rel="preload" href="/data/comps.json" as="fetch" crossorigin>\n' : '',
     '<!-- page-content -->': body,
     '{{brand}}': esc('公开数据 ' + publicDate),
     '{{updated}}': esc(`更新于 公开数据 ${publicDate} · 卡池 ${cardsDate}`),
   };
-  return template.replace(/<!-- page-meta -->|<!-- page-preloads -->\n|<!-- page-content -->|\{\{(?:brand|updated)\}\}/g, (marker) => replacements[marker])
+  return template.replace(/<!-- page-meta -->|<!-- page-content -->|\{\{(?:brand|updated)\}\}/g, (marker) => replacements[marker])
     .replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '');
 }
 

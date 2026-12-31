@@ -1,17 +1,16 @@
 # 更新数据
 
-常规更新使用官方卡池、whatsYour.fun 公开榜单和万象棋知识库公开条目。每一步的输入、输出都写在下面，素材未变时可跳过素材步骤。旧 datawxq 快照及其维护脚本保留在历史维护章节。
+常规更新使用官方卡池、公开阵容榜和社区阵容榜。实测阵容与棋手榜使用本地导出，每次导入会校验两种赛制的文件。素材更新与历史统计维护见下文。
 
 ```mermaid
 flowchart TB
-  A["1 官方卡牌<br>build_data.py --fetch"] --> B["2 卡图转 WebP<br>build_assets_v5.py"]
-  B --> C["3 游戏内卡面渲染<br>fetch_art.py"]
-  D["4 公开榜单与社区条目<br>update_public_sources.mjs"] --> PS["public-sources.js"]
-  P["5 改打法<br>plan.js"] --> G
-  G["6 历史数字适配<br>build_facts.mjs"] --> H["7 验证<br>verify-site · verify-ui"]
-  PS --> H
-  H --> I["8 README 与配图<br>sync_readme · build_readme_images"]
-  I --> J["9 发布<br>make_release.py"]
+  A["官方卡牌与素材"] --> U["npm run update:data"]
+  B["本地实测导出"] --> U
+  C["公开榜单与社区条目"] --> U
+  P["十套路线的打法与历史统计"] --> U
+  U --> G["生成站点数据、静态页面与 README"]
+  G --> H["校验源数据与站点"]
+  H --> J["生成并校验发布清单"]
 ```
 
 ## 准备
@@ -22,6 +21,22 @@ brew install potrace                 # 阵营 / 关键词图标矢量化（build
 ```
 
 还需要 Node 22+。公开榜单采集使用普通页面 GET，浏览器测试和截图需要 Google Chrome，通过 Chrome DevTools 协议运行。Chrome 不在默认位置时设 `CHROME=<路径>`。历史维护的 `fetch_stats.mjs` 与 `fetch_variants.mjs` 读取 `CHROME_PATH`。
+
+## 从本地导出更新站点
+
+在仓库根目录运行以下命令。默认从同一目录导入巅峰赛与万象大赛的完整实测快照，刷新公开阵容榜和社区阵容榜，再重建十套路线的关联数据、阵容页、静态页面、README 和发布清单。
+
+```sh
+npm run update:data -- --in ../out
+```
+
+- 导入以两份棋手榜的 `filters.version` 为准，两份版本必须一致。只更新巅峰赛时，显式添加 `--preserve-grand-prix`，沿用已发布的万象大赛数据。
+- 同一榜单快照必须保留已核验的变阵详情。相同口径更新时，详情套数至少达到上一版已核验套数与本期榜单总数中的较小值。可按发布摘要和上游导出结果核对覆盖。
+- 加 `--skip-public` 会沿用本地公开榜和社区榜。省略 `--in` 会沿用本地实测快照。两者一起使用时只读取现有数据并重建产物。
+- 公开榜的快照日期或统计窗口在相同口径下回退时，视为该来源刷新失败。失败的来源沿用上一次可用快照。命令会列出各来源结果和最终用于发布的日期。
+- 发布前校验源数据、站点、README 和发布清单。命令退出非零时，查看报错并修正后重跑。
+
+部署链路使用现有官方卡池和素材。官方卡池更新见下节。Windows 可用 `npm.cmd run update:data`，默认通过 `py -3` 运行 Python。macOS 和 Linux 默认使用 `python3`，也可以通过 `WXQ_PYTHON` 指定 Python 可执行文件路径。
 
 ## 1. 官方卡牌
 
@@ -132,7 +147,7 @@ npm.cmd run import:datawxq -- --in ../out --version $peakVersion --include-grand
 
 所有已收录的棋手、英雄、装备和相关 ID 仍须与当前卡池匹配。若牌被改名或下架且旧实测明细无法匹配，校验会失败并提示对应快照日期和重导入办法。快照日期无效或晚于当前卡池时也会失败。本站当前校验能确认 ID 是否存在于当前卡池及其名称，不能核实早期卡池内的历史外键关系。
 
-导入完成后按[发布步骤](#9-发布)重新生成静态页和发布清单。阵容榜的首屏 HTML 会使用刚导入的各赛制快照。
+直接调用导入器后，运行 `npm run update:data -- --skip-public` 重新生成并校验站点。阵容榜的首屏 HTML 会使用刚导入的各赛制快照。
 
 ## 可选历史维护 · 检索器
 
