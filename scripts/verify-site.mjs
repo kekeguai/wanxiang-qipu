@@ -263,7 +263,8 @@ ok(nVarsTotal === comps.meta.variantsTotal, 'meta.variantsTotal 对不上');
 // data/comps.json 是构建源，不进前端（站点只发 site/dist/data/comps.json，那份由
 // build_comps_site.mjs 裁字段并卡 50KB）。源文件只设一个防止误提交巨型产物的粗上限。
 ok(Buffer.byteLength(compsRaw) <= 8 * 1024 * 1024, `data/comps.json 超过 8MB（${Buffer.byteLength(compsRaw)}）`);
-ok(readFileSync(path.join(D, 'app.js'), 'utf8').includes("fetch('/data/comps.json')"), 'app.js 没有加载 /data/comps.json');
+ok(readFileSync(path.join(D, 'app.js'), 'utf8').includes("fetch('/data/comps.json', { signal: AbortSignal.timeout(12000) })"), 'app.js 没有异步加载和限时保护 /data/comps.json');
+ok(!readFileSync(path.join(D, 'index.html'), 'utf8').includes('preload" href="/data/comps.json"'), '首页提前预加载了非必需的历史阵容档案');
 // 页面文案里不应该出现统计术语
 const copy = readFileSync(path.join(D, 'app.js'), 'utf8') + readFileSync(path.join(D, 'data/plan.js'), 'utf8');
 for (const w of ['名次差', '双重差分', '交互项', '幸存者偏差', '判决', '全站最强', '碾压']) ok(!copy.includes(w), `文案里出现「${w}」`);

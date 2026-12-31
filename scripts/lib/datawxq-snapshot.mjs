@@ -10,13 +10,16 @@ const fail = (ok, message) => {
 const isoDateTime = (value) =>
   typeof value === 'string' &&
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) &&
-  Number.isFinite(Date.parse(value));
+  Number.isFinite(Date.parse(value)) &&
+  new Date(value).toISOString().replace(/\.000Z$/, 'Z') === value.replace(/\.000Z$/, 'Z');
 
 const positiveInt = (value) => Number.isSafeInteger(value) && value > 0;
 const ratio = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
 const placement = (value) => Number.isFinite(value) && value >= 1 && value <= 6;
 const round = (value, digits = 4) => Number(value.toFixed(digits));
 const patchVersion = (value) => typeof value === 'string' && /^v\d{6}$/.test(value);
+const COMMANDER_GAME_TYPE = { 巅峰赛: '170', 万象大赛: '2' };
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // 与 scripts/lib/s2-comps.mjs 共享同一套官方天赋关联卡证据，只允许出现在变阵中，不能出现在主阵容中。
 const OFFICIAL_TALENT_VARIANTS = new Map([
@@ -61,11 +64,14 @@ function buildDictionaries(cards) {
   return { heroes, lords, equipment, variantHeroes };
 }
 
-function extractVersion(shapeMeta, explicitVersion) {
-  if (explicitVersion) {
-    fail(patchVersion(explicitVersion), `版本号格式无效：${explicitVersion}`);
-    return explicitVersion;
-  }
+function resolveVersion(shapeMeta, explicitVersion, ...commanders) {
+  fail(explicitVersion == null || patchVersion(explicitVersion), `版本号格式无效：${explicitVersion}`);
+  const versions = new Set(commanders.map((result) => result.meta.version).filter(Boolean));
+  fail(versions.size <= 1, '巅峰赛与万象大赛棋手榜版本不一致');
+  const [capturedVersion] = versions;
+  fail(!explicitVersion || !capturedVersion || explicitVersion === capturedVersion, '指定版本与棋手榜导出版本不一致');
+  if (capturedVersion || explicitVersion) return capturedVersion || explicitVersion;
+  // 兼容初次导入的旧格式。新采集批次使用各自棋手榜的版本证明。
   if (shapeMeta && typeof shapeMeta === 'object') {
     for (const key of Object.keys(shapeMeta)) {
       const match = key.match(/[?&]version=(v\d{6})\b/);
@@ -75,12 +81,31 @@ function extractVersion(shapeMeta, explicitVersion) {
   return null;
 }
 
+function commanderVersion(payload, mode, windowDays) {
+  const { gameType, timeParam, version: filterVersion } = payload.filters || {};
+  const query = payload.request?.query;
+  const expectedGameType = COMMANDER_GAME_TYPE[mode];
+  if (expectedGameType) {
+    fail(gameType == null || String(gameType) === expectedGameType, `${mode}棋手榜筛选 gameType 应为 ${expectedGameType}`);
+    fail(timeParam == null || String(timeParam) === String(windowDays), `${mode}棋手榜筛选时间窗不一致`);
+    if (query != null) {
+      fail(String(query.gameType) === expectedGameType, `${mode}棋手榜请求 gameType 应为 ${expectedGameType}`);
+      fail(String(query.time) === String(windowDays), `${mode}棋手榜请求时间窗与页面筛选不一致`);
+    }
+  }
+  const versions = [filterVersion, query?.version].filter((value) => value != null && value !== 'default');
+  fail(versions.every(patchVersion), `${mode}棋手榜版本号无效`);
+  fail(versions.length < 2 || versions[0] === versions[1], `${mode}棋手榜请求版本与页面筛选不一致`);
+  return versions[0];
+}
+
 function normalizeCommanders(payload, dict) {
   fail(payload && typeof payload === 'object', '缺少 meta_commanders.json');
   fail(isoDateTime(payload.capturedAt), '棋手榜缺少有效 capturedAt');
   const mode = String(payload.filters?.game || '').trim();
   fail(mode === '巅峰赛' || mode === '万象大赛' || mode === '钻石狂潮', `棋手榜模式无效：${mode}`);
   const windowDays = parseWindowDays(payload.filters?.time);
+  const version = commanderVersion(payload, mode, windowDays);
   // The commanders endpoint may omit low-sample lords. Preserve its threshold
   // so downstream validation can distinguish a filtered list from corruption.
   const minimumLabel = payload.filters?.commanderMinimumCount ?? payload.filters?.minimumCount;
@@ -119,6 +144,7 @@ function normalizeCommanders(payload, dict) {
       snapshotDate: payload.capturedAt.slice(0, 10),
       count: commanders.length,
       totalGames: commanders.reduce((sum, item) => sum + item.count, 0),
+      ...(version && { version }),
     },
     commanders,
   };
@@ -126,26 +152,9 @@ function normalizeCommanders(payload, dict) {
 
 function normalizeGrandPrixCommanders(payload, dict) {
   fail(payload && typeof payload === 'object', '缺少有效的 meta_commanders-万象大赛.json');
+  fail(String(payload.filters?.game || '').trim() === '万象大赛', '万象大赛棋手榜模式应为万象大赛');
   const result = normalizeCommanders(payload, dict);
-  fail(result.meta.mode === '万象大赛', '万象大赛棋手榜模式应为万象大赛');
   fail(result.meta.minimumCount !== null || result.commanders.length === dict.lords.size, '万象大赛不限场次棋手榜未覆盖当前棋手卡池');
-  const { gameType, timeParam } = payload.filters || {};
-  fail(gameType == null || String(gameType) === '2', '万象大赛棋手榜筛选 gameType 应为 2');
-  fail(timeParam == null || String(timeParam) === String(result.meta.windowDays), '万象大赛棋手榜筛选时间窗不一致');
-  const query = payload.request?.query;
-  if (query != null) {
-    fail(String(query.gameType) === '2', '万象大赛棋手榜请求 gameType 应为 2');
-    fail(String(query.time) === String(result.meta.windowDays), '万象大赛棋手榜请求时间窗与页面筛选不一致');
-  }
-  const filterVersion = payload.filters?.version;
-  const queryVersion = query?.version;
-  const version = (filterVersion && filterVersion !== 'default') ? filterVersion
-    : (queryVersion && queryVersion !== 'default' ? queryVersion : null);
-  if (version != null) {
-    fail(patchVersion(version), '万象大赛棋手榜版本号无效');
-    fail(queryVersion == null || queryVersion === 'default' || queryVersion === version, '万象大赛棋手榜请求版本与页面筛选不一致');
-    result.meta.version = version;
-  }
   return result;
 }
 
@@ -227,7 +236,14 @@ function requireVariantCoverage(variantsPayload, lineupPayload, mode) {
     fail(rankRow && detail, `${mode} 变阵详情含阵容榜未收录的阵容`);
     fail(detail.count === rankRow.count, `${mode} 变阵详情 ${detail.lineupKey} 父阵容场次与阵容榜不一致`);
     fail(detail.variantCount == null || detail.variantCount === detail.variants?.length, `${mode} 变阵详情 ${detail.lineupKey} 条数与声明不符`);
+    fail(rankRow.variantCount == null || rankRow.variantCount === detail.variants?.length, `${mode} 变阵详情 ${detail.lineupKey} 条数与阵容榜不一致`);
   }
+}
+
+function captureScopes(payload) {
+  const responses = payload?.rawResponses ?? [];
+  fail(Array.isArray(responses), '阵容榜原始响应结构无效');
+  return responses.map((entry) => entry?.data?.statisticsScope).filter((scope) => scope != null);
 }
 
 function normalizeLineupSet(payload, dict, variantsPayload = null, requireVariants = false) {
@@ -240,12 +256,9 @@ function normalizeLineupSet(payload, dict, variantsPayload = null, requireVarian
   const rows = payload.lineups;
   fail(Array.isArray(rows) && rows.length > 0, `${mode} 阵容列表为空`);
 
-  const rawScopes = (payload.rawResponses || [])
-    .map((resp) => resp?.data?.statisticsScope)
-    .filter(Boolean);
-  const statsScope = rawScopes.length && rawScopes.every((s) => s === rawScopes[0])
-    ? rawScopes[0]
-    : 'allPlayers';
+  const scopes = captureScopes(payload);
+  fail(scopes.every((scope) => scope === scopes[0]), `${mode} 阵容榜包含不同的统计范围`);
+  const statsScope = scopes[0] ?? 'allPlayers';
 
   const variantByKey = new Map();
   let variantsCapturedAt = null;
@@ -345,8 +358,7 @@ function requireCompleteLineupCapture(payload, file, mode) {
   fail(positiveInt(payload.sampleCount), `${file} 缺少有效样本数`);
   const actualMode = String(payload.filters?.game || '').trim();
   fail(actualMode === mode, `${file} 应为${mode}，实际为 ${actualMode}`);
-  const scopes = (payload.rawResponses || []).map((entry) => entry?.data?.statisticsScope);
-  fail(scopes.every((scope) => scope == null || scope === 'allPlayers'), `${file} 统计范围应为全服（allPlayers）`);
+  fail(captureScopes(payload).every((scope) => scope === 'allPlayers'), `${file} 统计范围应为全服（allPlayers）`);
 }
 
 function sameLineupCapture(a, b) {
@@ -363,24 +375,79 @@ function lineupFilterVersion(payload) {
 function requireConsistentLineupFilterVersion(mode, metaLineups, statsLineups, variantsDetail) {
   const metaVersion = lineupFilterVersion(metaLineups);
   const statsVersion = lineupFilterVersion(statsLineups);
-  const filterVersion = statsVersion ?? metaVersion;
-  fail(!metaVersion || !statsVersion || metaVersion === statsVersion, `${mode}阵容文件版本筛选不一致`);
+  fail(metaVersion && statsVersion, `${mode}阵容文件缺少有效的筛选版本`);
+  fail(metaVersion === statsVersion, `${mode}阵容文件版本筛选不一致`);
   const variantVersion = lineupFilterVersion(variantsDetail);
-  fail(!filterVersion || !variantVersion || filterVersion === variantVersion, `${mode}变阵与阵容榜版本筛选不一致`);
-  return filterVersion;
+  fail(variantVersion, `${mode}变阵详情缺少有效的筛选版本`);
+  fail(metaVersion === variantVersion, `${mode}变阵与阵容榜版本筛选不一致`);
+  return metaVersion;
 }
 
-function buildGrandPrix(capture, dict) {
-  const { metaLineups, statsLineups, variantsDetail } = capture;
-  requireCompleteLineupCapture(metaLineups, 'meta_lineups-万象大赛.json', '万象大赛');
-  requireCompleteLineupCapture(statsLineups, 'stats_lineups-万象大赛.json', '万象大赛');
-  const filterVersion = requireConsistentLineupFilterVersion('万象大赛', metaLineups, statsLineups, variantsDetail);
+function requireOverlappingWindows(mode, windowDays, ...dates) {
+  const instants = dates.map((value) => Date.parse(value));
+  fail(Math.max(...instants) - Math.min(...instants) < windowDays * DAY_MS, `${mode}相关文件的采集时间窗不重合`);
+}
 
-  const reference = normalizeLineupSet(metaLineups, dict, variantsDetail);
-  const current = normalizeLineupSet(statsLineups, dict, variantsDetail, true);
-  fail(sameLineupCapture(reference, current), '万象大赛阵容文件不是同一份完整快照');
-  if (filterVersion) current.meta.filterVersion = filterVersion;
+function buildCompleteLineups(mode, capture, dict) {
+  const { metaLineups, statsLineups, variantsDetail } = capture;
+  const peak = mode === '巅峰赛';
+  const suffix = peak ? '' : '-万象大赛';
+  requireCompleteLineupCapture(metaLineups, `meta_lineups${suffix}.json`, mode);
+  requireCompleteLineupCapture(statsLineups, `stats_lineups${suffix}.json`, mode);
+  // stats_lineups 有时是同一榜单的精简导出，由匹配的 meta_lineups 补充范围证明。
+  fail(captureScopes(metaLineups).length || captureScopes(statsLineups).length, `${mode}阵容文件缺少全服（allPlayers）统计范围证明`);
+  fail(variantsDetail, `${mode} 缺少变阵详情文件`);
+  fail(captureScopes(variantsDetail).every((scope) => scope === 'allPlayers'), `${mode}变阵详情的统计范围应为全服（allPlayers）`);
+  const filterVersion = requireConsistentLineupFilterVersion(mode, metaLineups, statsLineups, variantsDetail);
+
+  const primary = peak ? metaLineups : statsLineups;
+  const secondary = peak ? statsLineups : metaLineups;
+  const current = normalizeLineupSet(primary, dict, variantsDetail, true);
+  const reference = normalizeLineupSet(secondary, dict, variantsDetail);
+  const matchError = peak ? 'stats_lineups.json 与 meta_lineups.json 不是同一份完整巅峰赛快照' : '万象大赛阵容文件不是同一份完整快照';
+  fail(sameLineupCapture(reference, current), matchError);
+  requireOverlappingWindows(mode, current.meta.windowDays, primary.capturedAt, secondary.capturedAt, variantsDetail.capturedAt);
+  current.meta.filterVersion = filterVersion;
   return current;
+}
+
+function requireMatchingCommanderCapture(commanders, lineups) {
+  const { mode, windowDays, version, capturedAt } = commanders.meta;
+  fail(patchVersion(version), `${mode}棋手榜缺少导出版本`);
+  fail(windowDays === lineups.meta.windowDays, `${mode}棋手榜与阵容榜时间窗不一致`);
+  requireOverlappingWindows(mode, windowDays, capturedAt, lineups.meta.capturedAt, lineups.meta.variantsCapturedAt);
+}
+
+function requireNoDateRegression(previous, current, label, field = 'capturedAt') {
+  const prior = previous?.[field];
+  if (prior == null) return;
+  const next = current?.[field];
+  fail(isoDateTime(prior), `现有${label}快照时间无效`);
+  fail(isoDateTime(next) && Date.parse(next) >= Date.parse(prior), `${label}快照时间不能回退（现有 ${prior}，本次 ${next ?? '缺失'}）`);
+}
+
+function requireNoVersionRegression(previous, current, label) {
+  if (!patchVersion(previous) || !patchVersion(current)) return;
+  fail(current >= previous, `${label}版本不能回退（现有 ${previous}，本次 ${current}）`);
+}
+
+function requireVariantContinuity(previousMeta, previousLineups, { meta, lineups }) {
+  const scopeFields = ['mode', 'windowDays', 'minimumCount', 'statsScope'];
+  if (!Array.isArray(previousLineups) || !scopeFields.every((field) => previousMeta?.[field] === meta[field])) return;
+
+  const coveredKeys = (rows) => new Set(rows.filter((row) => Array.isArray(row.vars)).map((row) => row.key));
+  const priorKeys = coveredKeys(previousLineups);
+  if (!priorKeys.size) return;
+  const currentKeys = coveredKeys(lineups);
+  if (Date.parse(previousMeta.capturedAt) === Date.parse(meta.capturedAt)) {
+    const missing = [...priorKeys].filter((key) => !currentKeys.has(key));
+    fail(!missing.length, `${meta.mode}同一榜单快照缺少 ${missing.length} 套已收录的变阵详情`);
+    return;
+  }
+
+  // 相同口径滚动更新时，榜单阵容可以变化，变阵详情覆盖至少保持在榜单容量允许的原有水平。
+  const minimumCoverage = Math.min(priorKeys.size, lineups.length);
+  fail(currentKeys.size >= minimumCoverage, `${meta.mode}变阵详情覆盖不足（本次 ${currentKeys.size} 套，至少需要 ${minimumCoverage} 套）`);
 }
 
 function preserveGrandPrix(snapshot, dict) {
@@ -455,6 +522,7 @@ export function buildDatawxqSnapshot({
   metaLineups,
   statsLineups,
   previousSnapshot = null,
+  retainGrandPrix = previousSnapshot !== null,
   grandPrixCapture = null,
   variantsDetail = null,
   shapeMeta = null,
@@ -463,7 +531,6 @@ export function buildDatawxqSnapshot({
 }) {
   fail(cards && Array.isArray(cards.heroes) && Array.isArray(cards.lords) && Array.isArray(cards.equipment), '缺少有效的 cards.json');
   const dict = buildDictionaries(cards);
-  const resolvedVersion = extractVersion(shapeMeta, version);
   const cmd = normalizeCommanders(metaCommanders, dict);
   if (cmd.meta.mode === '巅峰赛' && cmd.meta.minimumCount === null) {
     fail(
@@ -472,34 +539,49 @@ export function buildDatawxqSnapshot({
     );
   }
   const includeGrandPrix = grandPrixCapture !== null;
-  const preserve = previousSnapshot !== null;
-  fail(!(includeGrandPrix && preserve), '更新万象大赛与沿用历史万象大赛不能同时使用');
-  if (preserve || includeGrandPrix) {
+  fail(!(includeGrandPrix && retainGrandPrix), '更新万象大赛与沿用历史万象大赛不能同时使用');
+  fail(!retainGrandPrix || previousSnapshot, '沿用万象大赛需要现有快照');
+  fail(!previousSnapshot || retainGrandPrix || includeGrandPrix, '更新现有快照需明确选择更新或沿用万象大赛');
+  let peak;
+  if (retainGrandPrix || includeGrandPrix) {
     fail(cmd.meta.mode === '巅峰赛', `meta_commanders.json 应为巅峰赛，实际为 ${cmd.meta.mode}`);
-    requireCompleteLineupCapture(metaLineups, 'meta_lineups.json', '巅峰赛');
-    requireCompleteLineupCapture(statsLineups, 'stats_lineups.json', '巅峰赛');
-  }
-  if (includeGrandPrix) requireConsistentLineupFilterVersion('巅峰赛', metaLineups, statsLineups, variantsDetail);
-
-  const peak = normalizeLineupSet(metaLineups, dict, variantsDetail, includeGrandPrix);
-  fail(peak.meta.mode === '巅峰赛', `meta_lineups.json 应为巅峰赛，实际为 ${peak.meta.mode}`);
-  if (preserve || includeGrandPrix) {
-    const duplicatePeak = normalizeLineupSet(statsLineups, dict, variantsDetail);
-    fail(sameLineupCapture(peak, duplicatePeak), 'stats_lineups.json 与 meta_lineups.json 不是同一份完整巅峰赛快照');
+    peak = buildCompleteLineups('巅峰赛', { metaLineups, statsLineups, variantsDetail }, dict);
+    requireMatchingCommanderCapture(cmd, peak);
+  } else {
+    peak = normalizeLineupSet(metaLineups, dict, variantsDetail);
+    fail(peak.meta.mode === '巅峰赛', `meta_lineups.json 应为巅峰赛，实际为 ${peak.meta.mode}`);
   }
 
   let grandPrix;
   let grandPrixCommanders = null;
   if (includeGrandPrix) {
-    grandPrix = buildGrandPrix(grandPrixCapture, dict);
+    grandPrix = buildCompleteLineups('万象大赛', grandPrixCapture, dict);
     grandPrixCommanders = normalizeGrandPrixCommanders(grandPrixCapture.metaCommanders, dict);
-  } else if (preserve) {
+    requireMatchingCommanderCapture(grandPrixCommanders, grandPrix);
+  } else if (retainGrandPrix) {
     grandPrix = preserveGrandPrix(previousSnapshot, dict);
     grandPrixCommanders = preserveGrandPrixCommanders(previousSnapshot, dict);
   } else {
     const currentGrandPrix = normalizeLineupSet(statsLineups, dict, variantsDetail);
     fail(currentGrandPrix.meta.mode === '万象大赛', `stats_lineups.json 应为万象大赛，实际为 ${currentGrandPrix.meta.mode}`);
     grandPrix = currentGrandPrix;
+  }
+
+  const capturedCommanders = includeGrandPrix ? [cmd, grandPrixCommanders] : [cmd];
+  const resolvedVersion = resolveVersion(shapeMeta, version, ...capturedCommanders);
+  const previousMeta = previousSnapshot?.meta;
+  requireNoVersionRegression(previousMeta?.commanders?.version, cmd.meta.version, '巅峰赛棋手榜');
+  requireNoVersionRegression(previousMeta?.version, resolvedVersion, '实测快照');
+  requireNoDateRegression(previousMeta?.commanders, cmd.meta, '巅峰赛棋手榜');
+  requireNoDateRegression(previousMeta?.peak, peak.meta, '巅峰赛阵容榜');
+  requireNoDateRegression(previousMeta?.peak, peak.meta, '巅峰赛变阵', 'variantsCapturedAt');
+  requireVariantContinuity(previousMeta?.peak, previousSnapshot?.peak, peak);
+  if (includeGrandPrix) {
+    requireNoVersionRegression(previousMeta?.grandPrixCommanders?.version, grandPrixCommanders.meta.version, '万象大赛棋手榜');
+    requireNoDateRegression(previousMeta?.grandPrixCommanders, grandPrixCommanders.meta, '万象大赛棋手榜');
+    requireNoDateRegression(previousMeta?.grandPrix, grandPrix.meta, '万象大赛阵容榜');
+    requireNoDateRegression(previousMeta?.grandPrix, grandPrix.meta, '万象大赛变阵', 'variantsCapturedAt');
+    requireVariantContinuity(previousMeta?.grandPrix, previousSnapshot?.grandPrix, grandPrix);
   }
 
   return {

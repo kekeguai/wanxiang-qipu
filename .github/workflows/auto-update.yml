@@ -2,7 +2,7 @@ name: auto-update
 
 # 自动更新官方卡池和公开阵容来源，开 PR 等人工审核，合并后 Vercel 重新部署。
 # 对局组合取 whatsYour.fun 公开页面，社区目录取万象棋知识库公开页面。
-# datawxq 统计/变阵仅为带日期的历史存档，不再作为常规更新来源。
+# datawxq 实测仅由本机已有的导出文件更新，本工作流沿用已发布快照。
 # 2026-12-03 恢复 schedule，已加步骤级超时；若再次连续超时会改为手动。
 
 on:
@@ -62,37 +62,8 @@ jobs:
       - name: 生成图鉴素材
         run: python scripts/build_assets_v5.py
 
-      - name: 重算数字层（facts.js）
-        run: node scripts/build_facts.mjs
-
-      - name: 生成阵容页数据（comps.json）
-        run: node scripts/build_comps_site.mjs
-
-      - name: 更新公开阵容来源
-        run: npm run update:public
-
-      - name: 生成每路由静态页与 sitemap（SEO）
-        run: node scripts/build_seo_pages.mjs
-
-      - name: 同步 README 榜单
-        run: node scripts/sync_readme.mjs
-
-      - name: 数据校验
-        run: npm run validate
-
-      - name: 重算发布清单
-        run: python scripts/make_release.py
-
-      # 门禁：PR 提交的是 site/dist，上面的 validate 只查 data/（#42 的空图片路径就是这样漏过去的）。
-      # 三道里任何一道失败，job 就失败，后面的步骤都不跑，不开 PR。
-      - name: 门禁：站点数据完整性
-        run: node scripts/verify-site.mjs
-
-      - name: 门禁：发布清单与文件一致
-        run: python scripts/verify_release.py
-
-      - name: 门禁：README 表格与数据一致
-        run: node scripts/sync_readme.mjs --check
+      - name: 刷新榜单、生成站点并校验发布
+        run: npm run update:data
 
       # snapshot / facts built / release 时间戳和生成页脚日期会变，语义比对无真实数据变化就不提 PR。
       # 按退出码分流：0 = 没有变更，2 = 有真实变更；其他（含脚本出错的 1）直接失败，不能当成有变更。
@@ -134,11 +105,11 @@ jobs:
           body: |
             官方卡池与公开阵容来源自动更新 + 站点数据重建。
 
-            流水线：`build_data.py --fetch` → `build_assets_v5.py` → `build_facts.mjs` → `build_comps_site.mjs` → `update_public_sources.mjs` → `build_seo_pages.mjs` → `sync_readme.mjs` → 校验和发布清单。
+            流水线：`build_data.py --fetch` → `build_assets_v5.py` → `npm run update:data`（刷新榜单、生成站点、同步 README 与发布校验）。
 
             - 数据源：game.gtimg.cn 官方卡牌接口（无风控）。
             - 公开对局组合来自 whatsYour.fun，社区使用量与评分来自万象棋知识库。
-            - datawxq 的历史统计和变阵不再参与常规更新。
+            - 沿用已发布的实测与历史快照。
             - `site/dist/data/cards.json` 的 `meta.snapshot` 和 `site/dist/release.json` 的 release 号会变，属正常。
             - 合并后 Vercel 自动重新部署。
 

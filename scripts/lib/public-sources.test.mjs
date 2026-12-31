@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { fetchPublicHtml, parseWhatsYourCombinations, parseWhatsYourLineups, parseWxqWikiLineups } from './public-sources.mjs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { fetchPublicHtml, parseWhatsYourCombinations, parseWhatsYourLineups, parseWxqWikiLineups, PUBLIC_SOURCE_URLS } from './public-sources.mjs';
 
 function rankingDocument(content, count, segment = 'king-1000') {
   const windows = {
@@ -189,42 +192,124 @@ test('fails closed when the current ranking SSR declaration is missing', () => {
   assert.throws(() => parseWhatsYourCombinations(wrongWindow), /缺少当前窗口的完整 SSR 排行声明/);
 });
 
-test('keeps the existing output unchanged when an update receives a nonempty truncated page', () => {
-  const outputUrl = new URL('../../site/dist/data/public-sources.js', import.meta.url);
-  const before = readFileSync(outputUrl);
+function publicUpdaterFixture(t, publishedDates = {}) {
+  const scratchRoot = path.resolve(tmpdir());
+  const root = mkdtempSync(path.join(scratchRoot, 'wxq-public-'));
+  assert.equal(path.dirname(root), scratchRoot);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const scripts = path.join(root, 'scripts');
+  const modules = path.join(scripts, 'lib');
+  const distData = path.join(root, 'site', 'dist', 'data');
+  mkdirSync(modules, { recursive: true });
+  mkdirSync(distData, { recursive: true });
+  const updater = path.join(scripts, 'update_public_sources.mjs');
+  copyFileSync(new URL('../update_public_sources.mjs', import.meta.url), updater);
+  for (const file of ['public-sources.mjs', 'atomic-write.mjs']) {
+    copyFileSync(new URL(file, import.meta.url), path.join(modules, file));
+  }
+  const output = path.join(distData, 'public-sources.js');
+  const lineups = rankingDocument(lineupRankingsContent.replace('王者5000+', '王者1000-4999'), 1);
+  const capturedAt = '2026-12-22T05:00:00.000Z';
+  const combos = parseWhatsYourCombinations(combinationsFixture, { capturedAt });
+  const ranked = parseWhatsYourLineups(lineups, { capturedAt });
+  const wiki = parseWxqWikiLineups(wikiLineupsFixture, { capturedAt, tierHtml: wikiTierFixture });
+  const previous = {
+    capturedAt,
+    meta: { whatsYour: { ...combos.meta, ...publishedDates }, wxqWiki: wiki.meta },
+    whatsYour: { combinations: combos.combinations, lineups: ranked.lineups },
+    wxqWiki: { lineups: wiki.lineups },
+  };
+  writeFileSync(output, 'export const PUBLIC_SOURCES = ' + JSON.stringify(previous) + ';\n');
+  const readBytes = () => readFileSync(output);
+  const readSnapshot = () => JSON.parse(readBytes().toString('utf8').match(/^export const PUBLIC_SOURCES = (.*);$/m)[1]);
+  const run = (overrides = {}, keepLastGood = false) => {
+    const pages = {
+      [PUBLIC_SOURCE_URLS.whatsYourCombinations]: combinationsFixture,
+      [PUBLIC_SOURCE_URLS.whatsYourLineups]: lineups,
+      [PUBLIC_SOURCE_URLS.wxqWikiLineups]: wikiLineupsFixture,
+      [PUBLIC_SOURCE_URLS.wxqWikiTier]: wikiTierFixture,
+      ...overrides,
+    };
+    const script = [
+      'process.argv.push("update_public_sources.mjs", ...' + JSON.stringify(keepLastGood ? ['--keep-last-good'] : []) + ');',
+      'const pages = ' + JSON.stringify(pages) + ';',
+      'globalThis.fetch = async (url) => {',
+      '  const page = pages[String(url)];',
+      '  return new Response(page ?? "temporarily unavailable", { status: page == null ? 503 : 200, headers: { "content-type": "text/html" } });',
+      '};',
+      'await import(' + JSON.stringify(pathToFileURL(updater).href) + ');',
+    ].join('\n');
+    return spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8' });
+  };
+  return { previous, readBytes, readSnapshot, run };
+}
+
+test('keeps the existing output unchanged when an update receives a nonempty truncated page', (t) => {
+  const { readBytes, run } = publicUpdaterFixture(t);
+  const before = readBytes();
   const truncated = combinationsFixture.slice(0, combinationsFixture.indexOf('</tr>') + '</tr>'.length);
-  const script = [
-    `globalThis.fetch = async () => new Response(${JSON.stringify(truncated)}, { status: 200, headers: { 'content-type': 'text/html' } });`,
-    `await import(${JSON.stringify(new URL('../update_public_sources.mjs', import.meta.url).href)});`,
-  ].join('\n');
-  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8' });
+  const result = run({ [PUBLIC_SOURCE_URLS.whatsYourCombinations]: truncated });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /文档不完整/);
-  assert.deepEqual(readFileSync(outputUrl), before);
+  assert.deepEqual(readBytes(), before);
 });
 
-test('keeps the existing output unchanged when a wiki lineup card is missing required fields', () => {
-  const outputUrl = new URL('../../site/dist/data/public-sources.js', import.meta.url);
-  const before = readFileSync(outputUrl);
+test('keeps the existing output unchanged when a wiki lineup card is missing required fields', (t) => {
+  const { readBytes, run } = publicUpdaterFixture(t);
+  const before = readBytes();
   const malformedWiki = wikiLineupsFixture.replace(
     '<div class="faces"><img title="李白(觉醒)" alt="李白"><span class="tag">木兰</span><span class="tag gold">近期飙升</span></div>',
     '<div class="faces"></div>',
   );
-  const compatibleLineups = rankingDocument(lineupRankingsContent.replace('王者5000+', '王者1000-4999'), 1);
-  const script = [
-    `globalThis.fetch = async (url) => {`,
-    `  const href = String(url);`,
-    `  const html = href.endsWith('/rankings/combinations') ? ${JSON.stringify(combinationsFixture)} :`,
-    `    href.endsWith('/rankings/lineups') ? ${JSON.stringify(compatibleLineups)} :`,
-    `    href.endsWith('/lineups') ? ${JSON.stringify(malformedWiki)} : ${JSON.stringify(wikiTierFixture)};`,
-    `  return new Response(html, { status: 200, headers: { 'content-type': 'text/html' } });`,
-    `};`,
-    `await import(${JSON.stringify(new URL('../update_public_sources.mjs', import.meta.url).href)});`,
-  ].join('\n');
-  const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8' });
+  const result = run({ [PUBLIC_SOURCE_URLS.wxqWikiLineups]: malformedWiki });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /缺少名称、适配棋手或阵容成员/);
-  assert.deepEqual(readFileSync(outputUrl), before);
+  assert.deepEqual(readBytes(), before);
+});
+
+test('can keep the last validated community snapshot while refreshing the paired public rankings', (t) => {
+  const { previous, readBytes, readSnapshot, run } = publicUpdaterFixture(t, {
+    snapshotDate: '2026-12-19', startDate: '2026-12-12', endDate: '2026-12-18',
+  });
+  const unavailable = { [PUBLIC_SOURCE_URLS.wxqWikiLineups]: null };
+  const result = run(unavailable, true);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /万象棋知识库.*更新失败，沿用/);
+  const after = readSnapshot();
+  assert.deepEqual(after.meta.wxqWiki, previous.meta.wxqWiki);
+  assert.deepEqual(after.wxqWiki, previous.wxqWiki);
+  assert.equal(after.meta.whatsYour.snapshotDate, '2026-12-20');
+  assert.equal(after.whatsYour.combinations.length, 2);
+  assert.equal(after.whatsYour.lineups.length, 1);
+  const changedBytes = readBytes();
+  const repeated = run(unavailable, true);
+  assert.equal(repeated.status, 0, repeated.stderr);
+  assert.deepEqual(readBytes(), changedBytes);
+});
+
+test('rejects public snapshot or window date regressions and can still update the community snapshot', async (t) => {
+  await t.test('older snapshot date', (subtest) => {
+    const { readBytes, run } = publicUpdaterFixture(subtest, { snapshotDate: '2026-12-21' });
+    const before = readBytes();
+    const result = run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /榜单日期回退/);
+    assert.deepEqual(readBytes(), before);
+  });
+  await t.test('older window end', (subtest) => {
+    const { previous, readSnapshot, run } = publicUpdaterFixture(subtest, {
+      startDate: '2026-12-14', endDate: '2026-12-20',
+    });
+    const result = run({
+      [PUBLIC_SOURCE_URLS.wxqWikiLineups]: wikiLineupsFixture.replace('无限复活木兰', '新版复活木兰'),
+    }, true);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /whatsYour.fun.*更新失败，沿用.*榜单日期回退/);
+    const after = readSnapshot();
+    assert.deepEqual(after.meta.whatsYour, previous.meta.whatsYour);
+    assert.deepEqual(after.whatsYour, previous.whatsYour);
+    assert.equal(after.wxqWiki.lineups[0].name, '新版复活木兰');
+  });
 });
 
 test('fetchPublicHtml retries transient transport errors with backoff and succeeds', async () => {

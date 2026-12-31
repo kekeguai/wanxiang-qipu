@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildDatawxqSnapshot } from './datawxq-snapshot.mjs';
+import { lineupKeyOf } from './variant-roster.mjs';
 
 const cards = {
   meta: { snapshot: '20261224' },
@@ -137,6 +138,7 @@ function dualModeFixtures() {
   grandPrixStats.lineups[0].variantCount = 1;
   const grandPrixMeta = structuredClone(grandPrixStats);
   grandPrixMeta.capturedAt = '2026-12-30T04:35:30.645Z';
+  grandPrixMeta.rawResponses = [{ data: { statisticsScope: 'allPlayers' } }];
   const grandPrixVariants = structuredClone(variantsDetail);
   grandPrixVariants.capturedAt = '2026-12-30T04:40:42.366Z';
   grandPrixVariants.filters = { ...grandPrixStats.filters };
@@ -154,11 +156,14 @@ function dualModeFixtures() {
   grandPrixCommanders.request = { query: { gameType: '2', time: '7', version: 'v261226' } };
   grandPrixCommanders.commanders[0].count += 100;
 
+  Object.assign(input.metaCommanders.filters, { gameType: '170', timeParam: '7', version: 'v261226' });
+  input.metaCommanders.request = { query: { gameType: '170', time: '7', version: 'v261226' } };
   input.metaLineups.total = input.metaLineups.lineups.length;
   input.metaLineups.filters.version = 'v2.1.1';
   variantsDetail.filters.version = 'v2.1.1';
   variantsDetail.lineups[0].count = input.metaLineups.lineups[0].count;
   input.statsLineups = structuredClone(input.metaLineups);
+  delete input.statsLineups.rawResponses;
   const coverage = { total: 1, requested: 1, loaded: 1, missing: [] };
   Object.assign(variantsDetail, coverage);
   Object.assign(grandPrixVariants, structuredClone(coverage));
@@ -168,6 +173,37 @@ function dualModeFixtures() {
     variantsDetail: grandPrixVariants,
     metaCommanders: grandPrixCommanders,
   };
+  return input;
+}
+
+function peakOnlyFixtures() {
+  const input = dualModeFixtures();
+  delete input.grandPrixCapture;
+  return input;
+}
+
+function emptyVariantDetail(row) {
+  return { lineupKey: row.lineupKey, count: row.count, variantCount: 0, variants: [] };
+}
+
+function peakVariantCoverageFixtures() {
+  const input = dualModeFixtures();
+  const base = input.metaLineups.lineups[0];
+  const alternatives = [0, 1].map((index) => {
+    const heroes = [...baseHeroes.filter((_, position) => position !== index), cards.heroes.at(-1)];
+    return {
+      ...base,
+      heroes,
+      lineupKey: lineupKeyOf(heroes.map(({ id }) => String(id))),
+      count: base.count - index - 1,
+      variantCount: 0,
+    };
+  });
+  input.metaLineups.lineups.push(...alternatives);
+  input.metaLineups.total = input.metaLineups.lineups.length;
+  input.statsLineups = structuredClone(input.metaLineups);
+  input.variantsDetail.lineups.push(emptyVariantDetail(alternatives[0]));
+  Object.assign(input.variantsDetail, { total: 3, loaded: 3, requested: 2 });
   return input;
 }
 
@@ -214,7 +250,7 @@ test('unrestricted Peak imports require every unique official lord and retain th
 
 test('refreshes peak data while preserving an unchanged prior Grand Prix snapshot when both inputs are peak', () => {
   const previousSnapshot = buildDatawxqSnapshot(fixtures());
-  const next = fixtures();
+  const next = peakOnlyFixtures();
   next.metaCommanders.capturedAt = '2026-12-29T10:27:49.158Z';
   next.metaCommanders.filters.minimumCount = '最小 50 场';
   next.metaCommanders.filters.commanderMinimumCount = '不限场次';
@@ -224,6 +260,8 @@ test('refreshes peak data while preserving an unchanged prior Grand Prix snapsho
   next.metaLineups.sampleCount = 263190;
   next.metaLineups.lineups[0].count = 14000;
   next.metaLineups.lineups[0].avgPlacement = 3.7;
+  next.variantsDetail.capturedAt = '2026-12-29T16:51:30.506Z';
+  next.variantsDetail.lineups[0].count = 14000;
   next.statsLineups = structuredClone(next.metaLineups);
   next.statsLineups.capturedAt = '2026-12-29T10:07:49.491Z';
   next.statsLineups.filters = { ...next.statsLineups.filters, sort: undefined, sortBy: '登场率' };
@@ -243,15 +281,16 @@ test('refreshes peak data while preserving an unchanged prior Grand Prix snapsho
   assert.equal(refreshed.meta.peak.sampleCount, 263190);
   assert.equal(refreshed.peak[0].count, 14000);
   assert.equal(refreshed.peak[0].avg, 3.7);
+  assert.equal(refreshed.meta.peak.variantsTotal, 2);
+  assert.equal(refreshed.meta.peak.filterVersion, 'v2.1.1');
   assert.deepEqual(refreshed.meta.grandPrix, previousSnapshot.meta.grandPrix);
   assert.deepEqual(refreshed.grandPrix, previousSnapshot.grandPrix);
 });
 
 test('preserve mode rejects a mismatched peak duplicate or invalid prior Grand Prix snapshot', () => {
   const previousSnapshot = buildDatawxqSnapshot(fixtures());
-  const mismatched = fixtures();
-  mismatched.metaLineups.total = mismatched.statsLineups.total = 1;
-  mismatched.statsLineups.filters.game = '巅峰赛';
+  const mismatched = peakOnlyFixtures();
+  mismatched.statsLineups.lineups[0].avgPlacement += 0.1;
   assert.throws(
     () => buildDatawxqSnapshot({ ...mismatched, previousSnapshot }),
     /不是同一份完整巅峰赛快照/,
@@ -264,13 +303,77 @@ test('preserve mode rejects a mismatched peak duplicate or invalid prior Grand P
       grandPrix: { ...previousSnapshot.meta.grandPrix, mode: '巅峰赛' },
     },
   };
-  const duplicatePeak = fixtures();
-  duplicatePeak.metaLineups.total = duplicatePeak.metaLineups.lineups.length;
-  duplicatePeak.statsLineups = structuredClone(duplicatePeak.metaLineups);
+  const duplicatePeak = peakOnlyFixtures();
   assert.throws(
     () => buildDatawxqSnapshot({ ...duplicatePeak, previousSnapshot: invalidPrevious }),
     /缺少有效的万象大赛元数据/,
   );
+});
+
+test('preserve mode rejects stale captures, unmatched filters, and incomplete Peak variant details', () => {
+  const previousSnapshot = buildDatawxqSnapshot(dualModeFixtures());
+  const cases = [
+    [(input) => { input.metaLineups.capturedAt = '2026-12-23T12:36:57.713Z'; }, /巅峰赛阵容榜快照时间不能回退/],
+    [(input) => { input.metaCommanders.capturedAt = '2026-12-23T12:37:08.840Z'; }, /巅峰赛棋手榜快照时间不能回退/],
+    [(input) => { input.variantsDetail.capturedAt = '2026-12-23T12:35:05.672Z'; }, /巅峰赛变阵快照时间不能回退/],
+    [(input) => { input.statsLineups.filters.version = 'v2.1.2'; }, /巅峰赛阵容文件版本筛选不一致/],
+    [(input) => { delete input.variantsDetail; }, /巅峰赛 缺少变阵详情文件/],
+    [(input) => { input.variantsDetail.missing.push(baseKey); }, /变阵详情未覆盖全部请求/],
+    [(input) => { input.variantsDetail.lineups[0].variants.pop(); }, /条数与阵容榜不一致/],
+  ];
+  for (const [breakInput, error] of cases) {
+    const input = peakOnlyFixtures();
+    breakInput(input);
+    assert.throws(() => buildDatawxqSnapshot({ ...input, previousSnapshot }), error);
+  }
+});
+
+test('preserve mode keeps previously verified detail keys when refreshing the same Peak ranking', () => {
+  const input = peakVariantCoverageFixtures();
+  const previousSnapshot = buildDatawxqSnapshot(input);
+  const { variantsDetail, metaLineups } = input;
+  const [verified, verifiedEmpty] = variantsDetail.lineups;
+  assert.deepEqual(previousSnapshot.peak.find(({ key }) => key === verifiedEmpty.lineupKey).vars, []);
+
+  delete input.grandPrixCapture;
+  variantsDetail.capturedAt = '2026-12-24T12:36:05.672Z';
+  variantsDetail.lineups = [verified];
+  variantsDetail.requested = 1;
+  assert.throws(() => buildDatawxqSnapshot({ ...input, previousSnapshot }), /同一榜单快照缺少 1 套已收录的变阵详情/);
+  variantsDetail.lineups.push(emptyVariantDetail(metaLineups.lineups.at(-1)));
+  variantsDetail.requested = 2;
+  assert.throws(() => buildDatawxqSnapshot({ ...input, previousSnapshot }), /同一榜单快照缺少 1 套已收录的变阵详情/);
+
+  variantsDetail.lineups.push(verifiedEmpty);
+  variantsDetail.requested = 3;
+  assert.equal(buildDatawxqSnapshot({ ...input, previousSnapshot }).meta.peak.variantsLineupCount, 3);
+});
+
+test('rolled rankings keep comparable detail coverage within the number of available rosters', () => {
+  const input = peakVariantCoverageFixtures();
+  const previousSnapshot = buildDatawxqSnapshot(input);
+  delete input.grandPrixCapture;
+  const { variantsDetail, metaLineups, metaCommanders } = input;
+  metaLineups.capturedAt = '2026-12-25T12:36:57.713Z';
+  input.statsLineups.capturedAt = metaLineups.capturedAt;
+  variantsDetail.capturedAt = '2026-12-25T12:37:05.672Z';
+  variantsDetail.lineups.length = variantsDetail.requested = 1;
+  assert.throws(() => buildDatawxqSnapshot({ ...input, previousSnapshot }), /变阵详情覆盖不足（本次 1 套，至少需要 2 套）/);
+
+  variantsDetail.lineups.push(emptyVariantDetail(metaLineups.lineups.at(-1)));
+  variantsDetail.requested = 2;
+  assert.equal(buildDatawxqSnapshot({ ...input, previousSnapshot }).meta.peak.variantsLineupCount, 2);
+
+  variantsDetail.lineups.length = variantsDetail.requested = 1;
+  for (const capture of [metaLineups, input.statsLineups, variantsDetail, metaCommanders]) capture.filters.time = '最近 3 天';
+  metaCommanders.filters.timeParam = metaCommanders.request.query.time = '3';
+  assert.equal(buildDatawxqSnapshot({ ...input, previousSnapshot }).meta.peak.variantsLineupCount, 1);
+
+  for (const capture of [metaLineups, input.statsLineups, variantsDetail, metaCommanders]) capture.filters.time = '最近 7 天';
+  metaCommanders.filters.timeParam = metaCommanders.request.query.time = '7';
+  for (const capture of [metaLineups, input.statsLineups, variantsDetail]) capture.lineups.length = capture.total = 1;
+  variantsDetail.loaded = 1;
+  assert.equal(buildDatawxqSnapshot({ ...input, previousSnapshot }).meta.peak.variantsLineupCount, 1);
 });
 
 test('preserve mode requires peak commanders and complete peak snapshots with totals and samples', () => {
@@ -303,13 +406,66 @@ test('imports independent Peak and Grand Prix details even when both modes have 
   assert.equal(snapshot.meta.grandPrix.capturedAt, input.grandPrixCapture.statsLineups.capturedAt);
   assert.equal(snapshot.meta.grandPrix.variantsCapturedAt, input.grandPrixCapture.variantsDetail.capturedAt);
   assert.equal(snapshot.meta.grandPrix.filterVersion, 'v2.1.1');
+  assert.equal(snapshot.meta.peak.filterVersion, 'v2.1.1');
+  assert.equal(snapshot.meta.version, 'v261226');
   assert.equal(snapshot.meta.commanders.mode, '巅峰赛');
+  assert.equal(snapshot.meta.commanders.version, 'v261226');
   assert.equal(snapshot.meta.grandPrixCommanders.mode, '万象大赛');
   assert.equal(snapshot.meta.grandPrixCommanders.version, 'v261226');
   assert.equal(snapshot.meta.commanders.cardCountAtImport, cards.lords.length);
   assert.equal(snapshot.meta.grandPrixCommanders.cardCountAtImport, undefined);
   assert.equal(snapshot.meta.grandPrixCommanders.minimumCount, null);
   assert.equal(snapshot.grandPrixCommanders[1].count, snapshot.commanders[1].count + 100);
+});
+
+test('strict imports require coherent commander version and window evidence', () => {
+  const cases = [
+    [(input) => { input.version = 'v261203'; }, /指定版本与棋手榜导出版本不一致/],
+    [(input) => {
+      input.metaCommanders.filters.version = input.metaCommanders.request.query.version = 'v261224';
+    }, /巅峰赛与万象大赛棋手榜版本不一致/],
+    [(input) => { input.metaCommanders.request.query.version = 'v261224'; }, /巅峰赛棋手榜请求版本与页面筛选不一致/],
+    [(input) => {
+      input.metaCommanders.filters.version = input.metaCommanders.request.query.version = 'default';
+    }, /巅峰赛棋手榜缺少导出版本/],
+    [(input) => {
+      input.metaCommanders.filters.time = '最近 3 天';
+      input.metaCommanders.filters.timeParam = input.metaCommanders.request.query.time = '3';
+    }, /巅峰赛棋手榜与阵容榜时间窗不一致/],
+    [(input) => { input.variantsDetail.capturedAt = '2026-12-01T12:35:05.672Z'; }, /巅峰赛相关文件的采集时间窗不重合/],
+    [(input) => { input.variantsDetail.capturedAt = '2026-11-31T12:35:05.672Z'; }, /变阵详情缺少有效 capturedAt/],
+  ];
+  for (const [breakInput, error] of cases) {
+    const input = dualModeFixtures();
+    breakInput(input);
+    assert.throws(() => buildDatawxqSnapshot(input), error);
+  }
+});
+
+test('importing later captures cannot roll back known published commander versions', () => {
+  const published = buildDatawxqSnapshot(dualModeFixtures());
+  const next = peakOnlyFixtures();
+  for (const capture of [next.metaCommanders, next.metaLineups, next.statsLineups, next.variantsDetail]) {
+    capture.capturedAt = capture.capturedAt.replace('2026-12-24', '2026-12-25');
+  }
+  next.metaCommanders.filters.version = next.metaCommanders.request.query.version = 'v261224';
+  assert.throws(() => buildDatawxqSnapshot({ ...next, previousSnapshot: published }), /巅峰赛棋手榜版本不能回退/);
+
+  delete published.meta.commanders.version;
+  assert.throws(() => buildDatawxqSnapshot({ ...next, previousSnapshot: published }), /实测快照版本不能回退/);
+
+  published.meta.version = 'v5';
+  assert.equal(buildDatawxqSnapshot({ ...next, previousSnapshot: published }).meta.version, 'v261224');
+});
+
+test('dual-mode update also checks each incoming mode against its published dates', () => {
+  const previousSnapshot = buildDatawxqSnapshot(dualModeFixtures());
+  const input = dualModeFixtures();
+  const options = { ...input, previousSnapshot, retainGrandPrix: false };
+  assert.deepEqual(buildDatawxqSnapshot(options), previousSnapshot);
+  input.grandPrixCapture.statsLineups.capturedAt = '2026-12-29T04:30:38.242Z';
+  assert.throws(() => buildDatawxqSnapshot(options), /万象大赛阵容榜快照时间不能回退/);
+  assert.throws(() => buildDatawxqSnapshot({ ...peakOnlyFixtures(), previousSnapshot, retainGrandPrix: false }), /需明确选择更新或沿用万象大赛/);
 });
 
 test('dual-mode import rejects missing, mixed, partial and inconsistent lineup files', () => {
@@ -323,7 +479,9 @@ test('dual-mode import rejects missing, mixed, partial and inconsistent lineup f
     [(input) => { input.grandPrixCapture.metaLineups.sampleCount += 1; }, /不是同一份完整快照/],
     [(input) => { input.grandPrixCapture.metaLineups.lineups[0].avgPlacement += 0.1; }, /不是同一份完整快照/],
     [(input) => { input.grandPrixCapture.metaLineups.filters.version = 'v9.9.9'; }, /阵容文件版本筛选不一致/],
+    [(input) => { delete input.statsLineups.filters.version; }, /巅峰赛阵容文件缺少有效的筛选版本/],
     [(input) => { input.grandPrixCapture.metaLineups.rawResponses = [{ data: { statisticsScope: 'topPlayers' } }]; }, /统计范围应为全服/],
+    [(input) => { delete input.grandPrixCapture.metaLineups.rawResponses; }, /万象大赛阵容文件缺少全服/],
     [(input) => { input.metaLineups.rawResponses[0].data.statisticsScope = 'topPlayers'; }, /统计范围应为全服/],
     [(input) => { input.previousSnapshot = {}; }, /不能同时使用/],
   ];

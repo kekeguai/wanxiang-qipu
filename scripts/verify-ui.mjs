@@ -1,4 +1,4 @@
-// 真实浏览器交互测试（v5）：开局禁用→方案、我的棋手、对局模式翻页/键盘/持久化、路线页各区块、棋手、查牌、抽屉、四种宽度无横向溢出、无脚本错误。
+// 真实浏览器交互测试（v5）：开局禁用→方案、我的棋手、对局模式翻页/键盘/持久化、路线页各区块、棋手、查牌、抽屉、多种宽度无横向溢出、无脚本错误。
 // node scripts/verify-ui.mjs          自带静态服务器测 site/dist
 // node scripts/verify-ui.mjs <base>   测已部署的站点，例如 https://wanxiang.52-198-144-26.sslip.io/
 // GPU=1 时开启 WebGL，检查玻璃画布真的在画、群像图慢时答案文字不等它；CHROME=<路径> 指定浏览器
@@ -120,14 +120,15 @@ await size(390, 844);
 const still = GPU ? '' : '?still';
 // History 路由：p 以 / 开头，?still 并进查询串
 const pageReady = (pathname) => {
-  if (pathname === '/') return `!!document.querySelector('#ans h2') && document.querySelectorAll('.ban').length === 6`;
-  if (pathname.startsWith('/r/')) return `!!document.querySelector('.rhero h1') && !!document.querySelector('#route-s2-context')`;
+  const archivesReady = `!document.querySelector('[data-archive-lineup], [data-archive-pending]')`;
+  if (pathname === '/') return `!!document.querySelector('#ans h2') && document.querySelectorAll('.ban').length === 6 && ${archivesReady}`;
+  if (pathname.startsWith('/r/')) return `!!document.querySelector('.rhero h1') && !!document.querySelector('#route-s2-context') && ${archivesReady}`;
   if (pathname.startsWith('/play/')) return `!!document.querySelector('.pstage h1')`;
-  if (pathname === '/routes') return `!!document.querySelector('.rgrid .rt')`;
+  if (pathname === '/routes') return `!!document.querySelector('.rgrid .rt') && ${archivesReady}`;
   if (pathname === '/lords') return `!!document.querySelector('.lc')`;
   if (pathname === '/cards') return `!!document.querySelector('#cgrid .cd')`;
   if (pathname === '/comps') return `!!document.querySelector('#historical-comps .cp') && !!document.querySelector('#s2-comps .cp')`;
-  if (pathname === '/rules') return `!!document.querySelector('.rule')`;
+  if (pathname === '/rules') return `!!document.querySelector('.rule') && ${archivesReady}`;
   return `!!document.querySelector('#view a[href="/"]') && /(没有|找不到)这个页面/.test(document.querySelector('#view h1, #view h2')?.textContent)`;
 };
 const waitForPage = async (pathname, alias = pathname) => {
@@ -413,7 +414,53 @@ const observeAnswerChildren = () => ev(`(() => {
       children.every((child, i) => answer.children[i] === child) };
   };
 })()`);
-await go('/'); await ev(`localStorage.clear()`); await go('/');
+const delayedCompsUrl = new URL('/data/comps.json', BASE).href;
+const heldCompsRequests = new Set();
+const delayCompsRequest = (event) => {
+  const message = JSON.parse(event.data);
+  if (message.method !== 'Fetch.requestPaused' || message.params.request.url !== delayedCompsUrl) return;
+  heldCompsRequests.add(message.params.requestId);
+};
+ws.addEventListener('message', delayCompsRequest);
+await send('Network.setCacheDisabled', { cacheDisabled: true });
+await send('Fetch.enable', { patterns: [{ urlPattern: delayedCompsUrl }] });
+try {
+  const delayUrl = new URL('/?delay-history=1', BASE);
+  if (!GPU) delayUrl.searchParams.set('still', '');
+  await send('Page.navigate', { url: delayUrl.href });
+  // 请求保持挂起，直到完成一次禁用切换。验证交互顺序，不比较被测机器的启动耗时。
+  const delayedBan = '大河流域';
+  const expectedAnswer = ROUTES.find((route) => route.id === FACTS.bans[delayedBan][0].id)?.name;
+  let selection = null;
+  for (let attempt = 0; attempt < 50 && !selection; attempt++) {
+    if (heldCompsRequests.size) selection = await ev(`(() => {
+      if (!new URLSearchParams(location.search).has('delay-history')) return null;
+      const radio = document.querySelector('.ban[data-ban=${JSON.stringify(delayedBan)}] input');
+      const pending = document.querySelector('[data-archive-lineup]')?.textContent.includes('正在匹配阵容码');
+      if (!radio || !pending) return null;
+      const previous = document.querySelector('#ans h2')?.textContent;
+      radio.click();
+      return {
+        previous,
+        answer: document.querySelector('#ans h2')?.textContent,
+        checked: radio.checked,
+        ban: new URLSearchParams(location.search).get('ban'),
+        pending: !!document.querySelector('[data-archive-lineup]')?.textContent.includes('正在匹配阵容码'),
+      };
+    })()`);
+    if (!selection) await sleep(100);
+  }
+  check('开局：历史档案挂起时仍可切换禁用并更新推荐', !!selection && selection.checked && selection.ban === delayedBan &&
+    selection.answer === expectedAnswer && selection.previous !== selection.answer && selection.pending,
+  JSON.stringify({ requests: heldCompsRequests.size, selection }));
+} finally {
+  for (const requestId of heldCompsRequests) await send('Fetch.continueRequest', { requestId });
+  await send('Fetch.disable');
+  await send('Network.setCacheDisabled', { cacheDisabled: false });
+  ws.removeEventListener('message', delayCompsRequest);
+}
+await waitForPage('/');
+await ev(`localStorage.clear()`); await go('/');
 check('开局：5 个禁用 + 还没看到', await ev(`document.querySelectorAll('.ban').length`) === 6);
 check('开局：默认「还没看到」并直接给方案', await ev(`document.querySelector('[data-ban="未知"]').classList.contains('on')`) && (await txt('#ans h2')) === '大河开团射');
 const nextBan = await ev(`(() => {
@@ -644,6 +691,15 @@ await ev(`['嬴律','明先生'].forEach(n => document.querySelector('[data-own=
 await ev(`document.querySelector('#sheet [data-close].btn').click()`); await sleep(600);
 check('我的棋手：禁河洛时跳过孙小宾', (await txt('#ans .for b')) !== '孙小宾' && ['嬴律', '明先生'].includes(await txt('#ans .for b')), await txt('#ans .for b'));
 check('我的棋手：说明首推优先使用已拥有的适配棋手', (await txt('#ans .share')).includes('优先使用你拥有的适配棋手'));
+await ev(`localStorage.setItem('wx.owned', JSON.stringify(['玉环']))`);
+await go('/?ban=' + encodeURIComponent('三分之地'), 300);
+check('我的棋手：可从预设候选之外找到能用的玉环路线', await ev(`(() => {
+  const start = document.querySelector('#ans a.btn.go');
+  return document.querySelector('#ans .for b')?.textContent === '玉环' && new URL(start.href).pathname === '/play/yuhuan' && !document.querySelector('#ans .alt');
+})()`));
+await go('/?ban=' + encodeURIComponent('河洛'), 300);
+check('我的棋手：禁用导致无匹配时提示修改棋手，避免直接开局', await ev(`document.querySelector('#ans h2')?.textContent === '没有适配路线' &&
+  !!document.querySelector('#ans [data-owned]') && !document.querySelector('#ans a[href^="/play/"]')`));
 await ev(`localStorage.removeItem('wx.owned')`);
 
 // ---- 路线 ----
@@ -847,6 +903,7 @@ check('对局：隐藏全站导航', await ev(`getComputedStyle(document.querySe
 check('对局：7 个阶段点', await ev(`document.querySelectorAll('.dots button').length`) === 7);
 await ev(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))`); await sleep(500);
 check('对局：键盘 → 到第一次拍卖', (await txt('.pstage h1')) === '第一次拍卖' && await ev(`document.querySelectorAll('.bid .cd .cap').length`) >= 2);
+check('对局：键盘翻页后聚焦当前阶段标题', await ev(`document.activeElement === document.querySelector('.pstage h1')`));
 await ev(`document.querySelector('.pnav .btn.go').click()`); await sleep(500);
 check('对局：下一步按钮 → 前期', (await txt('.pstage h1')) === '前期');
 check('对局：棋盘标出已买/未买', await ev(`document.querySelectorAll('.prail .tok.ghost').length > 0 && document.querySelectorAll('.prail .tok:not(.ghost)').length > 0`));
@@ -858,6 +915,23 @@ await ev(`document.querySelector('[data-pivot]').click()`); await sleep(400);
 check('对局：撞车了 → 转型抽屉', await ev(`document.querySelector('#sheet').open && document.querySelectorAll('#panel .pv').length >= 2`));
 await ev(`document.querySelector('#sheet').close()`);
 check('对局：iPad 横屏无横向溢出', await noOverflow());
+await go('/r/lvbu', 300);
+await ev(`document.querySelector('.rhero [data-play-resume]').click()`);
+await waitForPage('/play/lvbu');
+check('对局：继续上次从保存的决赛继续', (await txt('.pstage h1')) === '决赛');
+await ev(`document.querySelector('.pbar .back').click()`);
+await waitForPage('/r/lvbu');
+await ev(`document.querySelector('.rhero .acts a.btn.go').click()`);
+await waitForPage('/play/lvbu');
+check('对局：保存过进度后用开始对局仍从开局开始', (await txt('.pstage h1')) === '开局');
+await ev(`document.querySelector('[data-pivot]').focus()`);
+for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+check('对局：聚焦撞车按钮按空格会打开抽屉', await ev(`document.querySelector('#sheet').open && document.querySelector('.pstage h1')?.textContent === '开局'`));
+await ev(`document.querySelector('#sheet').close()`);
+for (const invalidStep of ['1.5', 'abc', '7']) {
+  await go('/play/lvbu?lord=' + encodeURIComponent('无效棋手') + '&s=' + invalidStep, 250);
+  check('对局：无效进度和棋手安全回到开局 ' + invalidStep, (await txt('.pstage h1')) === '开局' && (await txt('.pbar .ti small')).includes(routeLvbu.lords[0]));
+}
 await size(390, 844); await go('/play/mulan?s=4');
 check('对局：手机无横向溢出', await noOverflow());
 
@@ -971,6 +1045,7 @@ const compRankGroups = (() => {
 })();
 const compTopTenMatchCount = (query, lord = '') => compRankGroups.filter(group => group.some(r => compSearchMatch(r, query, lord))).length;
 const visibleCompCounts = () => ev("(() => ({ s2: [...document.querySelectorAll('#s2-comps .cp')].filter(x => !x.hidden).length, history: [...document.querySelectorAll('#historical-comps .cp')].filter(x => !x.hidden).length, rank: [...document.querySelectorAll('#historical-comps [data-comp-topten]')].filter(x => !x.hidden).length }))()");
+const firstCompBatch = 32;
 check('阵容：有搜索和棋手筛选控件', await ev("!!document.querySelector('#comp-search') && !!document.querySelector('#comp-lord') && !!document.querySelector('[data-comp-clear]') && document.querySelector('#comp-search-status')?.getAttribute('aria-live') === 'polite'"));
 const publicLords = [...new Set(PUBLIC_SOURCES.whatsYour.combinations.map((combination) => combination.lord))];
 const lordOptions = await ev(`[...document.querySelectorAll('#comp-lord option')].map((option) => option.value)`);
@@ -1112,16 +1187,18 @@ const searchExpected = { s2: s2SearchRecords.filter(r => compSearchMatch(r, sear
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = '吕布'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const searchVisible = await visibleCompCounts();
 const searchStatus = await txt('#comp-search-status');
-check('阵容：按英雄名搜索并分别保留 S2/历史结果', searchVisible.s2 === searchExpected.s2 && searchVisible.history === searchExpected.history && searchVisible.rank === searchExpected.rank && searchVisible.s2 > 0 && searchVisible.history > 0 && searchStatus.includes(`历史前十 ${searchVisible.rank} /`), JSON.stringify({ searchExpected, searchVisible, searchStatus }));
-const historicalOnlyTerm = compsRecords.map((record) => record.name.trim()).find((term) => term &&
+check('阵容：全量索引按英雄搜索并分批显示 S2/历史结果', searchVisible.s2 === Math.min(searchExpected.s2, firstCompBatch) && searchVisible.history === Math.min(searchExpected.history, firstCompBatch) && searchVisible.rank === searchExpected.rank && searchVisible.s2 > 0 && searchVisible.history > 0 && searchStatus.includes(`历史前十 ${searchVisible.rank} /`), JSON.stringify({ searchExpected, searchVisible, searchStatus }));
+const historicalOnlyTerm = compsRecords.slice(firstCompBatch).map((record) => record.name.trim()).find((term) => term &&
+  !compsRecords.slice(0, firstCompBatch).some((record) => compSearchMatch(record, term)) &&
   compTopTenMatchCount(term) === 0 &&
   !publicLineupRows.some((record) => compSearchMatch(record, term)) &&
   !wikiLineupRecords.some((record) => compSearchMatch(record, term)) &&
   !s2SearchRecords.some((record) => compSearchMatch(record, term)));
 if (historicalOnlyTerm) {
   await ev(`(() => { const input = document.querySelector('#comp-search'); input.value = ${JSON.stringify(historicalOnlyTerm)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  const onlyHistorySections = await ev(`({ publicHidden: document.querySelector('#public-popular')?.hidden, wikiHidden: document.querySelector('#wiki-lineups')?.hidden, s2Hidden: document.querySelector('#s2-comps')?.hidden, rankHidden: document.querySelector('#historical-comps .cprank')?.hidden, historyHidden: document.querySelector('#historical-comps')?.hidden, matches: [...document.querySelectorAll('#historical-comps .cp')].filter((row) => !row.hidden).length })`);
-  check('阵容：历史搜索隐藏无结果的长榜区块，直接留下命中区', onlyHistorySections.publicHidden && onlyHistorySections.wikiHidden && onlyHistorySections.s2Hidden && onlyHistorySections.rankHidden && !onlyHistorySections.historyHidden && onlyHistorySections.matches > 0, JSON.stringify(onlyHistorySections));
+  const onlyHistorySections = await ev(`({ publicHidden: document.querySelector('#public-popular')?.hidden, wikiHidden: document.querySelector('#wiki-lineups')?.hidden, s2Hidden: document.querySelector('#s2-comps')?.hidden, rankHidden: document.querySelector('#historical-comps .cprank')?.hidden, historyHidden: document.querySelector('#historical-comps')?.hidden, matches: [...document.querySelectorAll('#historical-comps .cp')].filter((row) => !row.hidden).length, moreHidden: document.querySelector('#historical-comps [data-comp-more]')?.hidden })`);
+  const historyExpected = compsRecords.filter((record) => compSearchMatch(record, historicalOnlyTerm)).length;
+  check('阵容：历史搜索能找到首批之外的记录，并隐藏无结果的榜单', onlyHistorySections.publicHidden && onlyHistorySections.wikiHidden && onlyHistorySections.s2Hidden && onlyHistorySections.rankHidden && !onlyHistorySections.historyHidden && onlyHistorySections.matches === Math.min(historyExpected, firstCompBatch) && onlyHistorySections.moreHidden === (historyExpected <= firstCompBatch), JSON.stringify(onlyHistorySections));
 }
 const groupedLordTerm = '阿离';
 const groupedLordExpected = compTopTenMatchCount(groupedLordTerm);
@@ -1134,7 +1211,7 @@ const nameTerm = '神巫';
 const nameExpected = { s2: s2SearchRecords.filter(r => compSearchMatch(r, nameTerm)).length, history: compsRecords.filter(r => compSearchMatch(r, nameTerm)).length, rank: compTopTenMatchCount(nameTerm) };
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = '神巫'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const nameVisible = await visibleCompCounts();
-check('阵容：按阵容名搜索', nameVisible.s2 === nameExpected.s2 && nameVisible.history === nameExpected.history && nameVisible.rank === nameExpected.rank && nameVisible.s2 > 0, JSON.stringify({ nameExpected, nameVisible }));
+check('阵容：按阵容名搜索', nameVisible.s2 === Math.min(nameExpected.s2, firstCompBatch) && nameVisible.history === Math.min(nameExpected.history, firstCompBatch) && nameVisible.rank === nameExpected.rank && nameVisible.s2 > 0, JSON.stringify({ nameExpected, nameVisible }));
 const publicLord = publicLineupRows.find((row) => row.lords.length)?.lords[0];
 const publicLordExpected = publicLineupRows.filter((row) => compSearchMatch(row, '', publicLord)).length;
 await ev(`(() => { const input = document.querySelector('#comp-search'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); const select = document.querySelector('#comp-lord'); select.value = ${JSON.stringify(publicLord)}; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -1144,20 +1221,52 @@ const selectedLord = '姜导';
 const lordOnlyExpected = { s2: s2SearchRecords.filter(r => compSearchMatch(r, '', selectedLord)).length, history: compsRecords.filter(r => compSearchMatch(r, '', selectedLord)).length, rank: compTopTenMatchCount('', selectedLord) };
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); const select = document.querySelector('#comp-lord'); select.value = '姜导'; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
 const lordOnlyVisible = await visibleCompCounts();
-check('阵容：单独按棋手筛选', lordOnlyVisible.s2 === lordOnlyExpected.s2 && lordOnlyVisible.history === lordOnlyExpected.history && lordOnlyVisible.rank === lordOnlyExpected.rank && (lordOnlyVisible.s2 + lordOnlyVisible.history) > 0, JSON.stringify({ lordOnlyExpected, lordOnlyVisible }));
+check('阵容：按棋手筛选结果分批显示', lordOnlyVisible.s2 === Math.min(lordOnlyExpected.s2, firstCompBatch) && lordOnlyVisible.history === Math.min(lordOnlyExpected.history, firstCompBatch) && lordOnlyVisible.rank === lordOnlyExpected.rank && (lordOnlyVisible.s2 + lordOnlyVisible.history) > 0, JSON.stringify({ lordOnlyExpected, lordOnlyVisible }));
 const lordExpected = { s2: s2SearchRecords.filter(r => compSearchMatch(r, searchTerm, selectedLord)).length, history: compsRecords.filter(r => compSearchMatch(r, searchTerm, selectedLord)).length, rank: compTopTenMatchCount(searchTerm, selectedLord) };
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = '吕布'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const lordVisible = await visibleCompCounts();
-check('阵容：棋手筛选可与英雄搜索组合', lordVisible.s2 === lordExpected.s2 && lordVisible.history === lordExpected.history && lordVisible.rank === lordExpected.rank && (lordVisible.s2 + lordVisible.history) > 0, JSON.stringify({ lordExpected, lordVisible }));
+check('阵容：棋手筛选可与英雄搜索组合且结果分批显示', lordVisible.s2 === Math.min(lordExpected.s2, firstCompBatch) && lordVisible.history === Math.min(lordExpected.history, firstCompBatch) && lordVisible.rank === lordExpected.rank && (lordVisible.s2 + lordVisible.history) > 0, JSON.stringify({ lordExpected, lordVisible }));
 await ev("document.querySelector('[data-comp-clear]').click()");
 const clearVisible = await visibleCompCounts();
-check('阵容：清除筛选恢复完整阵容列表', clearVisible.s2 === s2SearchRecords.length && clearVisible.history === compsRecords.length && clearVisible.rank === compRankGroups.length && !await ev("document.querySelector('#comp-search').value || document.querySelector('#comp-lord').value"));
+const clearStatus = await txt('#comp-search-status');
+check('阵容：清除筛选恢复完整命中数并显示首批结果', clearVisible.s2 === Math.min(s2SearchRecords.length, firstCompBatch) && clearVisible.history === Math.min(compsRecords.length, firstCompBatch) && clearVisible.rank === compRankGroups.length && clearStatus.includes(`历史 ${compsRecords.length} / ${compsRecords.length} 套`) && !await ev("document.querySelector('#comp-search').value || document.querySelector('#comp-lord').value"));
+if (compsRecords.length > firstCompBatch) {
+  const appended = await ev(`(() => {
+    const first = document.querySelector('#historical-comps .cp');
+    const more = document.querySelector('#historical-comps [data-comp-more]');
+    if (!first || !more || more.hidden) return null;
+    more.click();
+    return { kept: first === document.querySelector('#historical-comps .cp'), count: document.querySelectorAll('#historical-comps .cp').length };
+  })()`);
+  check('阵容：显示更多追加下一批并保留已有卡片', appended?.kept && appended.count === Math.min(compsRecords.length, firstCompBatch * 2), JSON.stringify(appended));
+}
 await ev("(() => { const input = document.querySelector('#comp-search'); input.value = '绝无此阵容'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
 const noMatchVisible = await visibleCompCounts();
-check('阵容：无匹配时显示提示并收起所有空榜单', noMatchVisible.s2 === 0 && noMatchVisible.history === 0 && noMatchVisible.rank === 0 && await ev("!document.querySelector('#comp-search-empty').hidden && ['#public-popular', '#wiki-lineups', '#s2-comps', '#historical-comps'].every((selector) => document.querySelector(selector).hidden)"));
+check('阵容：全部来源无匹配时显示提示并收起空榜单', noMatchVisible.s2 === 0 && noMatchVisible.history === 0 && noMatchVisible.rank === 0 && await ev("!document.querySelector('#comp-search-empty').hidden && ['#public-popular', '#wiki-lineups', '#s2-comps', '#historical-comps'].every((selector) => document.querySelector(selector).hidden)"));
 await ev("document.querySelector('[data-comp-clear]').click()");
-check('阵容：无结果后清除可恢复列表和榜单区块', JSON.stringify(await visibleCompCounts()) === JSON.stringify({ s2: s2SearchRecords.length, history: compsRecords.length, rank: compRankGroups.length }) && await ev("['#public-popular', '#wiki-lineups', '#s2-comps', '#historical-comps', '#historical-comps .cprank'].every((selector) => !document.querySelector(selector).hidden)"));
-check('阵容：阵容数量与数据一致', await ev(`document.querySelectorAll('#historical-comps .cp').length`) === compsRecords.length);
+const restoredAfterEmpty = await visibleCompCounts();
+check('阵容：无结果后清除可恢复列表和榜单区块', restoredAfterEmpty.s2 === Math.min(s2SearchRecords.length, firstCompBatch) && restoredAfterEmpty.history === Math.min(compsRecords.length, firstCompBatch) && restoredAfterEmpty.rank === compRankGroups.length && await ev("['#public-popular', '#wiki-lineups', '#s2-comps', '#historical-comps', '#historical-comps .cprank'].every((selector) => !document.querySelector(selector).hidden)"));
+const grandPrixOnlyName = LIVE_STATS.grandPrix.find(({ name }) => name && !LIVE_STATS.peak.some((row) =>
+  compSearchMatch({ ...row, lords: row.commanders.map(({ name }) => name) }, name)))?.name;
+if (grandPrixOnlyName) {
+  await ev(`document.querySelector('#live-mode-tabs [data-live-mode="peak"]').click()`);
+  await ev(`(() => { const input = document.querySelector('#comp-search'); input.value = ${JSON.stringify(grandPrixOnlyName)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const zeroPeak = await ev(`({ sectionHidden: document.querySelector('#live-comps').hidden, resultsHidden: document.querySelector('#live-comps-results').hidden, tabsVisible: [...document.querySelectorAll('#live-mode-tabs button')].every((button) => button.getClientRects().length > 0), empty: document.querySelector('#live-comps-empty')?.textContent.trim(), peakCount: document.querySelector('#live-mode-tabs [data-live-mode="peak"]')?.textContent })`);
+  check('阵容：搜索无巅峰赛结果后仍保留赛制切换和空状态', !zeroPeak.sectionHidden && zeroPeak.resultsHidden && zeroPeak.tabsVisible && zeroPeak.empty?.includes('当前赛制没有') && zeroPeak.peakCount?.includes('0 套匹配'), JSON.stringify(zeroPeak));
+  await ev(`document.querySelector('#live-mode-tabs [data-live-mode="grandPrix"]').click()`);
+  check('阵容：同一搜索可切到有结果的万象大赛', await ev(`[...document.querySelectorAll('#live-comps [data-live-item]:not([hidden])')].some((row) => row.textContent.includes(${JSON.stringify(grandPrixOnlyName)})) && !document.querySelector('#live-comps-results').hidden`));
+  await ev(`document.querySelector('[data-comp-clear]').click()`);
+  await ev(`document.querySelector('#live-mode-tabs [data-live-mode="peak"]').click()`);
+}
+// 后续校验下架卡、变阵和复制，先展开两份档案的全部批次。
+const archiveTotals = { s2: s2SearchRecords.length, history: compsRecords.length };
+const loadedArchives = await ev(`(() => Object.fromEntries(Object.entries(${JSON.stringify(archiveTotals)}).map(([scope, total]) => {
+  const grid = document.querySelector('[data-comp-grid="' + scope + '"]');
+  const more = document.querySelector('[data-comp-more="' + scope + '"]');
+  for (let n = ${firstCompBatch}; n < total && more && !more.hidden; n += ${firstCompBatch}) more.click();
+  return [scope, { count: grid?.querySelectorAll('.cp').length ?? 0, done: !more || more.hidden }];
+})))()`);
+check('阵容：点显示更多后两份档案的卡片与数据一致', Object.entries(archiveTotals).every(([scope, total]) => loadedArchives?.[scope].count === total && loadedArchives[scope].done), JSON.stringify(loadedArchives));
 check('阵容：含下架牌的记录保留档案标记', await ev(`document.querySelectorAll('#historical-comps .cp .archived').length`) === compsMeta.withRetiredHeroes);
 if (compsMeta.withRetiredHeroes) {
   check('阵容：下架牌保留旧图标，旧阵容不链接到当前打法', await ev(`(() => {
@@ -1260,6 +1369,21 @@ check('历史阵容保留自己的统计日期', (await txt('#historical-comps .
 const cpJump = await ev(`(() => { const a = document.querySelector('#historical-comps .cpgrid .cp .cpgo[data-r]'); if (!a) return null; const id = a.dataset.r; a.click(); return { id, path: location.pathname }; })()`);
 await sleep(700);
 check('阵容：点「去这里看打法」跳到对应路线页', !!cpJump && cpJump.path === '/r/' + cpJump.id && (await ev(`location.pathname`)) === '/r/' + cpJump.id && (await ev(`!!document.querySelector('.rhero')`)), JSON.stringify(cpJump));
+if (compsRecords.length > firstCompBatch) {
+  const cardId = 'cp-' + compsRecords[firstCompBatch].code;
+  await go('/comps#' + cardId, 0);
+  let anchor;
+  for (let attempt = 0; attempt < 25; attempt++) {
+    anchor = await ev(`(() => {
+      const card = document.getElementById(${JSON.stringify(cardId)});
+      const bounds = card?.getBoundingClientRect();
+      return { visible: !!bounds && bounds.top < innerHeight && bounds.bottom > 0, count: document.querySelectorAll('#historical-comps .cp').length };
+    })()`);
+    if (anchor?.visible) break;
+    await sleep(100);
+  }
+  check('阵容：深链接定位首批以外的历史卡片', anchor?.visible && anchor.count === firstCompBatch + 1, JSON.stringify(anchor));
+}
 
 // ---- SEO ----
 async function checkPageSeo(label, pathname, key, route) {
@@ -1447,7 +1571,7 @@ try {
         history: document.querySelector('#historical-comps [data-comp-history-unavailable]')?.textContent.trim(),
       };
     })()`);
-    if (lineupFallback) break;
+    if (lineupFallback?.history) break;
     await sleep(200);
   }
   check('阵容：历史档案请求失败后仍可使用实测、公开和社区阵容榜', blockedComps > 0 && lineupFallback?.live > 0 &&
@@ -1460,11 +1584,11 @@ try {
 }
 
 // ---- 宽度 ----
-for (const [w, h] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
+for (const [w, h] of [[320, 760], [390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
   await size(w, h);
   for (const hsh of ['/', '/r/yuhuan', '/play/kaituan?s=3', '/lords', '/comps', '/cards']) { await go(hsh, 900); if (!(await noOverflow())) check(`无横向溢出 ${w} ${hsh}`, false); }
 }
-check('四种宽度 × 6 页无横向溢出', !results.some((r) => r[1].startsWith('无横向溢出 ')));
+check('五种宽度（含 320px）× 6 页无横向溢出', !results.some((r) => r[1].startsWith('无横向溢出 ')));
 if (GPU) {
   await size(1180, 820); await go('/?ban=%E6%B2%B3%E6%B4%9B', 3500);
   check('WebGL：首页玻璃画布在画', await ev(`(() => { const c = document.querySelector('#gl'); const g = c.getContext('webgl2'); if (!g) return false; const p = new Uint8Array(4); g.readPixels(c.width >> 1, c.height >> 1, 1, 1, g.RGBA, g.UNSIGNED_BYTE, p); return c.width > 100; })()`));
